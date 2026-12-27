@@ -1,0 +1,20 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Put build/omafiles (from bin/build-phone) into /usr/local on the phone, with
+# its drawer entry and icon. Asks for the phone's sudo password. It does not
+# become the default for folders. bin/uninstall-phone takes it out again.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+. "$root/bin/phone.sh"
+[ -x "$root/build/omafiles" ] || { echo "Run bin/build-phone first." >&2; exit 1; }
+phone_open
+tar -cf - -C "$root/build" omafiles -C "$root/packaging" org.omamobile.Files.desktop org.omamobile.Files.svg |
+    phone "tar -C '$work' -xf -"
+ssh -t "${ssh_options[@]}" "$phone_host" "sudo sh -c '
+set -eu
+install -Dm755 $work/omafiles /usr/local/bin/omafiles
+install -Dm644 $work/org.omamobile.Files.desktop /usr/local/share/applications/org.omamobile.Files.desktop
+install -Dm644 $work/org.omamobile.Files.svg /usr/local/share/icons/hicolor/scalable/apps/org.omamobile.Files.svg
+! command -v update-desktop-database >/dev/null || update-desktop-database -q /usr/local/share/applications
+'"
+echo "Installed. A running Omafiles keeps the old version until it is closed."

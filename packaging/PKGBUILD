@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# Builds from this checkout: cd packaging && makepkg
+pkgname=omafiles
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="Files on a phone: a touch file manager that follows the Omarchy theme"
+arch=(aarch64 x86_64)
+url="https://github.com/omamobile/omamobile"
+license=(MIT)
+depends=(gcc-libs glibc hicolor-icon-theme qt6-base qt6-declarative qt6-svg qt6-wayland)
+makedepends=(cargo gcc make)
+optdepends=('localsend: share files with devices nearby'
+            'qt6-imageformats: WebP and TIFF thumbnails')
+options=(!debug !lto)
+
+prepare() { cargo fetch --locked --manifest-path "$startdir/../core/Cargo.toml"; }
+build() { CARGO_TARGET_DIR="$startdir/../core/target" OMAFILES_CARGO_FLAGS=--offline "$startdir/../bin/build"; }
+check() { cargo test --offline --locked --manifest-path "$startdir/../core/Cargo.toml" --target-dir "$startdir/../core/target"; }
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/omafiles "$pkgdir/usr/bin/omafiles"
+  install -Dm644 packaging/org.omamobile.Files.desktop "$pkgdir/usr/share/applications/org.omamobile.Files.desktop"
+  install -Dm644 packaging/org.omamobile.Files.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.omamobile.Files.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 docs/LICENSE.loaf "$pkgdir/usr/share/licenses/$pkgname/LICENSE.loaf"
+}

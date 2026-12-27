@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build and run the Qt layer's tests on a phone, in a temporary directory
+# there. Nothing is installed and nothing is shown.
+#   tests/app/run-phone [--sanitize]      OMAFILES_PHONE=user@host
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+. "$root/bin/phone.sh"
+phone_open
+sync_sources
+flags=; [ "${1:-}" = --sanitize ] && flags=SANITIZE=1
+phone_guarded "mkdir -p '$work/tests' && cd '$work/tests' && qmake6 '$work/src/tests/app/app_tests.pro' $flags >/dev/null &&
+       make -s -j1 &&
+       mkdir -p run/tmp && export HOME='$work/tests/run' TMPDIR='$work/tests/run/tmp' &&
+       LSAN_OPTIONS=suppressions='$work/src/tests/app/lsan.supp' UBSAN_OPTIONS=print_stacktrace=1 \
+       timeout 300 ./app_tests"
