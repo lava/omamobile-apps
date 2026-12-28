@@ -23,7 +23,7 @@ window.omacam button { font-family: monospace; }
 
 .shutter {
   min-width: 60px; min-height: 60px; padding: 0; margin: 6px;
-  border-radius: var(--om-radius-big);
+  border-radius: 9999px; /* round in every theme, as shutters are */
   background: var(--window-fg-color);
   box-shadow: none;
   outline: 3px solid var(--window-fg-color); outline-offset: 4px;
