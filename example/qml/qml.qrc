@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: MIT -->
+<RCC>
+  <qresource prefix="/qml">
+    <file>AppUi.qml</file>
+    <file>Main.qml</file>
+  </qresource>
+</RCC>
