@@ -22,8 +22,8 @@ finds.
 - On an Omamobile phone the picture reaches under the status bar and the
   camera hole. The shell's own edge swipes are off there, so the app has its
   own: from the left or the right edge for back, up from the bottom for home.
-  A button switches between a picture that fills the screen (cut at the
-  sides) and the whole picture; the photo always has the whole picture.
+  The preview fills the screen and is cut at the sides, or shows the whole
+  picture (in the settings); the photo always has the whole picture.
 - A QR mode: a card says what the code in view holds, with Open for a web
   link, Join for a Wi-Fi network, and Copy. The card stays when the code
   leaves the picture, until you close it, another code comes or you change

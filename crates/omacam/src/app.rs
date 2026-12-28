@@ -282,7 +282,6 @@ struct App {
     /// The bar of controls over the bottom of the picture.
     controls: gtk::Box,
     top_bar: gtk::Box,
-    fill_toggle: gtk::ToggleButton,
     /// A phone shell is there, whose bars full screen covers.
     has_shell: bool,
     edge_hint: gtk::Image,
@@ -506,17 +505,15 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     let gear = round_button("emblem-system-symbolic", "Settings");
     gear.remove_css_class("round-button");
     gear.add_css_class("top-button");
-    let fill_toggle = gtk::ToggleButton::new();
-    fill_toggle.set_icon_name("view-fullscreen-symbolic");
-    fill_toggle.add_css_class("top-button");
-    fill_toggle.set_tooltip_text(Some("Fill the screen; the photo has the whole picture"));
-    fill_toggle.set_active(settings.fill);
+    let pro_toggle = gtk::ToggleButton::with_label("Pro");
+    pro_toggle.add_css_class("top-button");
+    pro_toggle.set_tooltip_text(Some("Shutter, ISO, white balance and focus"));
     // The buttons over the top right of the picture.
     let top_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     top_bar.set_halign(gtk::Align::End);
     top_bar.set_valign(gtk::Align::Start);
     top_bar.set_margin_end(10);
-    top_bar.append(&fill_toggle);
+    top_bar.append(&pro_toggle);
     top_bar.append(&gear);
     overlay.add_overlay(&top_bar);
     let rec_label = gtk::Label::new(None);
@@ -695,9 +692,6 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     mode_box.append(&mode_photo);
     mode_box.append(&mode_video);
     mode_box.append(&mode_qr);
-    let pro_toggle = gtk::ToggleButton::with_label("Pro");
-    pro_toggle.set_tooltip_text(Some("Shutter, ISO, white balance and focus"));
-    mode_box.append(&pro_toggle);
     if omacam_record::init().is_err() {
         mode_video.set_sensitive(false);
         mode_video.set_tooltip_text(Some("GStreamer didn't start"));
@@ -836,7 +830,6 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         locator: RefCell::new(None),
         controls,
         top_bar,
-        fill_toggle: fill_toggle.clone(),
         has_shell,
         edge_hint,
         swipe: Cell::new(None),
@@ -847,22 +840,6 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         qr_closed: RefCell::new(None),
     });
     *shared.borrow_mut() = Rc::downgrade(&app);
-    {
-        let a = Rc::downgrade(&app);
-        fill_toggle.connect_toggled(move |b| {
-            let Some(a) = a.upgrade() else { return };
-            if a.settings.borrow().fill == b.is_active() {
-                return;
-            }
-            let mut s = a.settings.borrow().clone();
-            s.fill = b.is_active();
-            if let Err(e) = s.save(&a.settings_path) {
-                a.error(&format!("Settings not saved: {e}"));
-            }
-            *a.settings.borrow_mut() = s;
-            a.refresh();
-        });
-    }
     {
         let a = Rc::downgrade(&app);
         let sensor = crate::sensors::Accelerometer::claim(held.clone(), move |_| {
@@ -918,7 +895,7 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         app.thumb.upcast_ref::<gtk::Widget>(),
         app.flip.upcast_ref(),
         app.gear.upcast_ref(),
-        app.fill_toggle.upcast_ref(),
+        app.pro_toggle.upcast_ref(),
         app.lock_chip.upcast_ref(),
         app.low_light_chip.upcast_ref(),
         app.fps_toggle.upcast_ref(),
@@ -1800,6 +1777,8 @@ impl App {
         }
         self.mode_box
             .set_sensitive(!view.recording && !view.capturing);
+        self.pro_toggle
+            .set_sensitive(!view.recording && !view.capturing);
         if self.mode_video.is_active() != video {
             if video {
                 self.mode_video.set_active(true);
@@ -1903,9 +1882,6 @@ impl App {
                 self.controls.remove_css_class("fill");
             }
         }
-        if self.fill_toggle.is_active() != fill {
-            self.fill_toggle.set_active(fill);
-        }
         let safe_top = self.safe_top();
         self.top_bar.set_margin_top(safe_top + 6);
         let outline = {
@@ -1951,6 +1927,9 @@ impl App {
             self.fps_toggle.set_active(view.video_fps >= 60);
             self.setting_fps.set(false);
         }
+        // Night and QR have no manual values.
+        self.pro_toggle
+            .set_visible(!self.mode_night.is_active() && !self.mode_qr.is_active());
         self.hdr_toggle.set_visible(
             !video_mode
                 && !self.mode_night.is_active()

@@ -257,6 +257,14 @@ pub fn dialog(
         .build();
     let adv = adw::PreferencesGroup::builder().title("Advanced").build();
     adv.add(&switch(
+        "Fill the screen",
+        "Cut the preview at the sides; photos keep the whole picture",
+        s.fill,
+        &state,
+        &on_change,
+        |s, v| s.fill = v,
+    ));
+    adv.add(&switch(
         "Full screen",
         "Cover the status bar and the dock; swipe up from the bottom to leave",
         s.fullscreen,
