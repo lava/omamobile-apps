@@ -184,6 +184,22 @@ private slots:
         QCOMPARE(::mkfifo(qPrintable(m_home + "/pipe.jpg"), 0600), 0);
         QVERIFY(ShotProvider::thumbnail(cache, id(m_home + "/pipe.jpg") + "?v=1", never).isNull());
     }
+    void cameraSize() {
+        // Noise on it, or it would be far smaller than a photo.
+        QImage image(4032, 3024, QImage::Format_RGB32);
+        QRandomGenerator dice(3);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) image.setPixel(x, y, qRgb(x / 16 + int(dice.bounded(24)), y / 12, 128));
+        const auto path = m_home + "/big.jpg";
+        QVERIFY(image.save(path, "JPG", 90));
+        const auto shot = id(path) + "?v=1";
+        QElapsedTimer clock;
+        clock.start();
+        QCOMPARE(ShotProvider::thumbnail(m_home + "/big-test", shot, never).size(), QSize(320, 320));
+        const auto made = clock.restart();
+        QCOMPARE(ShotProvider::thumbnail(m_home + "/big-test", shot, never).size(), QSize(320, 320));
+        qInfo("12 megapixels, %.1f MB: thumbnail made in %lld ms, from the cache %lld ms", double(QFileInfo(path).size()) / 1e6, made, clock.elapsed());
+    }
     void trimming() {
         const QString cache = m_home + "/trim-test";
         QStringList files;
