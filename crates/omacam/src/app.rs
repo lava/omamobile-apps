@@ -16,109 +16,24 @@ use omacam_core::controller::{Options, Output, Picture};
 use omacam_core::focus::Status as FocusStatus;
 use omacam_core::lens::Role;
 use omacam_core::orientation::{self, DeviceOrientation};
+use omacam_core::qr;
 use omacam_core::zoom::ZoomSource;
 use omacam_core::{capture, Controller};
 
 use crate::exif;
 use crate::photo;
+use crate::qr_card::QrCard;
 use crate::settings::Settings;
-use crate::viewfinder::{Decor, Placement, Ring, Viewfinder};
+use crate::viewfinder::{Decor, Layout, Placement, Ring, Viewfinder};
 use crate::{CaptureMode, Cli};
 
-const CSS: &str = r#"
-window.omacam, window.omacam viewfinder { background: black; }
-.omacam-controls { padding: 10px 24px 18px 24px; background: black; }
-.zoom-pills { background: rgba(0,0,0,0.45); border-radius: 999px; padding: 4px; }
-.zoom-pill {
-  min-width: 44px; min-height: 44px; padding: 0; border-radius: 999px;
-  background: transparent; color: white; font-weight: bold; font-size: 13px;
-  box-shadow: none;
-}
-.zoom-pill.active {
-  background: rgba(255,255,255,0.18);
-  color: var(--accent-bg-color);
-  font-size: 15px;
-}
-.shutter {
-  min-width: 72px; min-height: 72px; padding: 0; margin: 0; border-radius: 999px;
-  background: white;
-  box-shadow: 0 0 0 5px rgba(255,255,255,0.35);
-}
-.shutter:active { background: #d8d8d8; }
-.shutter.record { background: #e5383b; }
-.shutter.recording { background: #e5383b; border-radius: 18px; }
-.mode-switch button {
-  min-height: 32px; padding: 0 16px; border-radius: 999px;
-  background: transparent; color: rgba(255,255,255,0.8); font-weight: bold;
-  box-shadow: none;
-}
-.mode-switch button:checked { background: rgba(255,255,255,0.18); color: var(--accent-bg-color); }
-.rec-timer {
-  background: #e5383b; color: white; font-weight: bold;
-  border-radius: 999px; padding: 4px 12px; font-feature-settings: "tnum";
-}
-.shutter.busy { background: var(--accent-bg-color); }
-.round-button {
-  min-width: 56px; min-height: 56px; padding: 0; margin: 0; border-radius: 999px;
-  background: rgba(255,255,255,0.16); color: white;
-}
-
-.zoom-indicator, .status {
-  color: white; font-weight: bold; background: rgba(0,0,0,0.5);
-  border-radius: 999px; padding: 6px 14px;
-}
-.status-close {
-  min-height: 36px; padding: 6px 18px; border-radius: 999px;
-  background: rgba(255,255,255,0.16); color: white; font-weight: bold;
-  box-shadow: none;
-}
-.zoom-indicator { font-size: 18px; }
-.lens-label { color: rgba(255,255,255,0.85); font-size: 12px; }
-.debug {
-  font-family: monospace; font-size: 11px; color: #9f9;
-  background: rgba(0,0,0,0.55); padding: 4px 6px; border-radius: 6px;
-}
-scale.zoom-slider trough { min-height: 4px; }
-scale.zoom-slider { color: white; }
-.pro-panel { padding: 0 8px; }
-.pro-chip {
-  min-height: 44px; padding: 2px 4px; border-radius: 12px;
-  background: rgba(0,0,0,0.5); color: rgba(255,255,255,0.85); box-shadow: none;
-}
-.pro-chip.manual, .pro-chip:checked { color: var(--accent-bg-color); }
-.pro-chip-name { font-size: 10px; opacity: 0.75; }
-.pro-chip-value { font-size: 13px; font-weight: bold; font-feature-settings: "tnum"; }
-.pro-editor { background: rgba(0,0,0,0.55); border-radius: 14px; padding: 6px 10px; }
-.pro-auto, .pro-preset {
-  min-height: 36px; min-width: 36px; padding: 0 8px; border-radius: 999px;
-  background: rgba(255,255,255,0.12); color: white; box-shadow: none; font-size: 12px;
-}
-.pro-auto:checked, .pro-preset:checked { background: var(--accent-bg-color); color: var(--accent-fg-color); }
-.pro-value { color: white; font-weight: bold; font-feature-settings: "tnum"; }
-.lock-chip {
-  background: var(--accent-bg-color); color: var(--accent-fg-color); font-weight: bold;
-  border-radius: 999px; padding: 4px 12px;
-}
-scale.ev-slider { color: #ffd54f; }
-.note-chip {
-  background: rgba(0,0,0,0.6); color: #ffd54f; font-weight: bold; font-size: 12px;
-  border-radius: 999px; padding: 4px 12px;
-}
-.fps-toggle {
-  min-height: 32px; min-width: 52px; padding: 0 8px; border-radius: 999px;
-  background: rgba(0,0,0,0.45); color: white; font-weight: bold; font-size: 12px;
-  box-shadow: none;
-}
-.fps-toggle:checked { color: var(--accent-bg-color); }
-
-/* Held sideways, the controls turn in place (the layout stays portrait),
-   as phone cameras do. */
-.turnable { transition: transform 250ms ease-out; }
-window.turn-90 .turnable, window.turn-90 toast { transform: rotate(-90deg); }
-window.turn-270 .turnable, window.turn-270 toast { transform: rotate(90deg); }
-window.turn-180 .turnable, window.turn-180 toast { transform: rotate(180deg); }
-
-"#;
+const CSS: &str = include_str!("style.css");
+/// The phone's camera hole and rounded corners, in full screen.
+const SAFE_TOP: i32 = 44;
+/// Where the app's own swipes start in full screen, from each edge.
+const EDGE: f64 = 22.0;
+/// How far a swipe goes to count.
+const SWIPE: f64 = 60.0;
 
 /// How long the EV slider stays after a tap or a drag.
 const EV_SHOWN: Duration = Duration::from_secs(4);
@@ -168,6 +83,8 @@ enum Msg {
     /// A command on the control socket (`omacam --remote shutter`).
     Remote(String),
     VideoSaved(Result<PathBuf, String>),
+    /// A search for a QR code in a frame of this camera is done.
+    Scanned(String, Option<qr::Found>),
     /// GeoClue couldn't be had (location tags stay empty).
     NoLocation(String),
 }
@@ -188,6 +105,81 @@ impl Fps {
             self.window_start = Instant::now();
         }
     }
+}
+
+/// A swipe from the edge of the screen (full screen only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Swipe {
+    /// From the left or the right: back.
+    Left,
+    Right,
+    /// Up from the bottom: home.
+    Up,
+}
+
+fn swipe_from(x: f64, y: f64, w: f64, h: f64) -> Option<Swipe> {
+    if y > h - EDGE {
+        Some(Swipe::Up)
+    } else if x < EDGE {
+        Some(Swipe::Left)
+    } else if x > w - EDGE {
+        Some(Swipe::Right)
+    } else {
+        None
+    }
+}
+
+/// How far a swipe has come (1: far enough), and None once it went another
+/// way than its own.
+fn swipe_progress(swipe: Swipe, dx: f64, dy: f64) -> Option<f64> {
+    let (along, across) = match swipe {
+        Swipe::Left => (dx, dy),
+        Swipe::Right => (-dx, dy),
+        Swipe::Up => (-dy, dx),
+    };
+    if across.abs() > 16.0 && across.abs() > along.abs() {
+        return None;
+    }
+    Some((along / SWIPE).clamp(0.0, 1.0))
+}
+
+/// A frame to search for a QR code.
+struct ScanJob {
+    camera: String,
+    pixels: omacam_core::backend::SharedPixels,
+    width: u32,
+    height: u32,
+    stride: u32,
+}
+
+/// The thread that searches frames. One waits at most: a slow search skips
+/// frames and never holds up the preview.
+fn start_scanner(tx: async_channel::Sender<Msg>) -> std::sync::mpsc::SyncSender<ScanJob> {
+    let (jobs, rx) = std::sync::mpsc::sync_channel::<ScanJob>(0);
+    std::thread::Builder::new()
+        .name("qr".into())
+        .spawn(move || {
+            let mut inverted = false;
+            while let Ok(job) = rx.recv() {
+                let gray =
+                    qr::Gray::from_bgrx(job.pixels.as_ref(), job.width, job.height, job.stride);
+                drop(job.pixels);
+                // Damaged codes come from anywhere: a bug in reading one
+                // must not take the camera down.
+                let found = gray.and_then(|g| {
+                    std::panic::catch_unwind(|| qr::find(&g, inverted)).unwrap_or_default()
+                });
+                // Light on dark every other time, or as long as it works.
+                if found.is_none() {
+                    inverted = !inverted;
+                }
+                if tx.send_blocking(Msg::Scanned(job.camera, found)).is_err() {
+                    return;
+                }
+            }
+        })
+        .expect("a thread");
+    jobs
 }
 
 struct App {
@@ -284,6 +276,20 @@ struct App {
     has_gyro: bool,
     /// GeoClue, while location tags are on.
     locator: RefCell<Option<crate::location::Locator>>,
+    /// The bar of controls over the bottom of the picture.
+    controls: gtk::Box,
+    top_bar: gtk::Box,
+    fill_toggle: gtk::ToggleButton,
+    /// A phone shell is there, whose bars full screen covers.
+    has_shell: bool,
+    edge_hint: gtk::Image,
+    swipe: Cell<Option<Swipe>>,
+    scanner: std::sync::mpsc::SyncSender<ScanJob>,
+    last_scan: Cell<Option<Instant>>,
+    qr: RefCell<qr::Tracker>,
+    qr_card: Rc<QrCard>,
+    /// The code the user closed the card of: not shown again while in view.
+    qr_closed: RefCell<Option<String>>,
 }
 
 /// A recording in progress.
@@ -486,18 +492,30 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     let top = gtk::Box::new(gtk::Orientation::Vertical, 4);
     top.set_valign(gtk::Align::Start);
     top.set_halign(gtk::Align::Start);
-    top.set_margin_top(12);
+    let has_shell = glib::find_program_in_path("omamobile-home").is_some();
+    if has_shell && settings.fullscreen {
+        window.fullscreen();
+    }
+    top.set_margin_top(62);
     top.set_margin_start(12);
     top.append(&debug);
     overlay.add_overlay(&top);
     let gear = round_button("emblem-system-symbolic", "Settings");
+    gear.remove_css_class("round-button");
     gear.add_css_class("top-button");
-    gear.set_halign(gtk::Align::End);
-    gear.set_valign(gtk::Align::Start);
-    gear.set_margin_top(10);
-    gear.set_margin_end(10);
-    gear.set_size_request(44, 44);
-    overlay.add_overlay(&gear);
+    let fill_toggle = gtk::ToggleButton::new();
+    fill_toggle.set_icon_name("view-fullscreen-symbolic");
+    fill_toggle.add_css_class("top-button");
+    fill_toggle.set_tooltip_text(Some("Fill the screen; the photo has the whole picture"));
+    fill_toggle.set_active(settings.fill);
+    // The buttons over the top right of the picture.
+    let top_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    top_bar.set_halign(gtk::Align::End);
+    top_bar.set_valign(gtk::Align::Start);
+    top_bar.set_margin_end(10);
+    top_bar.append(&fill_toggle);
+    top_bar.append(&gear);
+    overlay.add_overlay(&top_bar);
     let rec_label = gtk::Label::new(None);
     rec_label.add_css_class("rec-timer");
     rec_label.set_halign(gtk::Align::Center);
@@ -550,7 +568,6 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         .halign(gtk::Align::Center)
         .build();
     let pills = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    pills.add_css_class("zoom-pills");
     pills.set_halign(gtk::Align::Center);
 
     let thumb_picture = gtk::Image::from_icon_name("image-x-generic-symbolic");
@@ -567,7 +584,7 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     shutter.set_tooltip_text(Some("Take a photo"));
     let flip = round_button("camera-switch-symbolic", "Switch camera");
     // Fixed-size circles: never stretched by the row, whatever the window.
-    for (b, size) in [(&thumb, 56), (&shutter, 72), (&flip, 56)] {
+    for (b, size) in [(&thumb, 54), (&shutter, 72), (&flip, 54)] {
         b.set_size_request(size, size);
         b.set_halign(gtk::Align::Center);
         b.set_valign(gtk::Align::Center);
@@ -583,15 +600,14 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     // Over the bottom of the picture: the lens name and the slider, which
     // come and go without moving anything.
     let picture_bottom = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    picture_bottom.set_valign(gtk::Align::End);
     // Full width, for the Pro panel; the label and slider center
     // themselves.
     picture_bottom.set_halign(gtk::Align::Fill);
     picture_bottom.set_margin_bottom(8);
     lens_label.set_halign(gtk::Align::Center);
+    lens_label.set_can_target(false);
     picture_bottom.append(&slider_revealer);
     picture_bottom.append(&lens_label);
-    overlay.add_overlay(&picture_bottom);
 
     // Over the top of the picture: the AE/AF lock chip; beside the focus
     // ring, the EV slider (placed when shown).
@@ -618,25 +634,17 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     low_light_chip.set_can_target(false);
     overlay.add_overlay(&low_light_chip);
     // Video: 30 or 60 fps, where the lens's mode allows 60.
-    let fps_toggle = gtk::ToggleButton::with_label("60 FPS");
-    fps_toggle.add_css_class("fps-toggle");
+    let fps_toggle = gtk::ToggleButton::with_label("60fps");
+    fps_toggle.add_css_class("top-button");
     fps_toggle.set_tooltip_text(Some("Record at 60 frames per second"));
-    fps_toggle.set_halign(gtk::Align::End);
-    fps_toggle.set_valign(gtk::Align::Start);
-    fps_toggle.set_margin_top(16);
-    fps_toggle.set_margin_end(64);
     fps_toggle.set_visible(false);
-    overlay.add_overlay(&fps_toggle);
+    top_bar.prepend(&fps_toggle);
     // Photo: HDR, in the same place (the two never show together).
     let hdr_toggle = gtk::ToggleButton::with_label("HDR");
-    hdr_toggle.add_css_class("fps-toggle");
+    hdr_toggle.add_css_class("top-button");
     hdr_toggle.set_tooltip_text(Some("Merge a burst to keep highlights and shadows"));
-    hdr_toggle.set_halign(gtk::Align::End);
-    hdr_toggle.set_valign(gtk::Align::Start);
-    hdr_toggle.set_margin_top(16);
-    hdr_toggle.set_margin_end(64);
     hdr_toggle.set_visible(false);
-    overlay.add_overlay(&hdr_toggle);
+    top_bar.prepend(&hdr_toggle);
     let burst_label = gtk::Label::new(None);
     let burst_spinner = gtk::Spinner::new();
     burst_spinner.set_spinning(true);
@@ -646,7 +654,7 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     burst_chip.append(&burst_label);
     burst_chip.set_halign(gtk::Align::Center);
     burst_chip.set_valign(gtk::Align::Start);
-    burst_chip.set_margin_top(14);
+    burst_chip.set_margin_top(SAFE_TOP + 62);
     burst_chip.set_visible(false);
     burst_chip.set_can_target(false);
     overlay.add_overlay(&burst_chip);
@@ -661,9 +669,9 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     ev_slider.set_visible(false);
     overlay.add_overlay(&ev_slider);
 
-    // Below the picture: the zoom buttons and the shutter row, in a bar of
-    // their own, so the picture is letterboxed above them.
-    let controls = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    // Over the bottom: the zoom buttons, the shutter row and the modes, in
+    // a bar of their own.
+    let controls = gtk::Box::new(gtk::Orientation::Vertical, 10);
     controls.add_css_class("omacam-controls");
     controls.set_vexpand(false);
     // Night / Photo / Video.
@@ -674,9 +682,9 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     mode_night.set_group(Some(&mode_photo));
     mode_video.set_group(Some(&mode_photo));
     mode_photo.set_active(true);
-    let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    mode_box.set_homogeneous(true);
     mode_box.add_css_class("mode-switch");
-    mode_box.set_halign(gtk::Align::Center);
     mode_box.append(&mode_night);
     mode_box.append(&mode_photo);
     mode_box.append(&mode_video);
@@ -688,22 +696,47 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         mode_video.set_tooltip_text(Some("GStreamer didn't start"));
     }
     controls.append(&pills);
-    controls.append(&mode_box);
     controls.append(&row);
-
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    overlay.set_vexpand(true);
-    page.append(&overlay);
-    page.append(&controls);
-
-    let toasts = adw::ToastOverlay::new();
-    toasts.set_child(Some(&page));
-    window.set_content(Some(&toasts));
+    controls.append(&mode_box);
 
     let (tx, rx) = async_channel::unbounded::<Msg>();
+    // The card needs the app, which needs the card.
+    let shared: Rc<RefCell<std::rc::Weak<App>>> = Rc::default();
+    let (say, close) = (shared.clone(), shared.clone());
+    let qr_card = QrCard::new(
+        move |text| {
+            if let Some(a) = say.borrow().upgrade() {
+                a.toasts
+                    .add_toast(adw::Toast::new(&glib::markup_escape_text(text)));
+            }
+        },
+        move || {
+            if let Some(a) = close.borrow().upgrade() {
+                a.close_card();
+            }
+        },
+    );
+    let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    bottom.set_valign(gtk::Align::End);
+    bottom.append(&picture_bottom);
+    bottom.append(&qr_card.root);
+    bottom.append(&controls);
+    overlay.add_overlay(&bottom);
+    let edge_hint = gtk::Image::new();
+    edge_hint.add_css_class("edge-hint");
+    edge_hint.set_can_target(false);
+    edge_hint.set_visible(false);
+    edge_hint.set_valign(gtk::Align::Start);
+    overlay.add_overlay(&edge_hint);
+
+    let toasts = adw::ToastOverlay::new();
+    toasts.set_child(Some(&overlay));
+    window.set_content(Some(&toasts));
+
     let held = Rc::new(Cell::new(DeviceOrientation::Normal));
     let has_gyro = crate::sensors::gyro::available();
     tracing::info!(has_gyro, "gyroscope");
+    let scanner = start_scanner(tx.clone());
     let app = Rc::new(App {
         cli,
         window: window.clone(),
@@ -785,7 +818,35 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         controls_turn: Cell::new(0),
         has_gyro,
         locator: RefCell::new(None),
+        controls,
+        top_bar,
+        fill_toggle: fill_toggle.clone(),
+        has_shell,
+        edge_hint,
+        swipe: Cell::new(None),
+        scanner,
+        last_scan: Cell::new(None),
+        qr: RefCell::default(),
+        qr_card,
+        qr_closed: RefCell::new(None),
     });
+    *shared.borrow_mut() = Rc::downgrade(&app);
+    {
+        let a = Rc::downgrade(&app);
+        fill_toggle.connect_toggled(move |b| {
+            let Some(a) = a.upgrade() else { return };
+            if a.settings.borrow().fill == b.is_active() {
+                return;
+            }
+            let mut s = a.settings.borrow().clone();
+            s.fill = b.is_active();
+            if let Err(e) = s.save(&a.settings_path) {
+                a.error(&format!("Settings not saved: {e}"));
+            }
+            *a.settings.borrow_mut() = s;
+            a.refresh();
+        });
+    }
     {
         let a = Rc::downgrade(&app);
         let sensor = crate::sensors::Accelerometer::claim(held.clone(), move |_| {
@@ -841,6 +902,7 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         app.thumb.upcast_ref::<gtk::Widget>(),
         app.flip.upcast_ref(),
         app.gear.upcast_ref(),
+        app.fill_toggle.upcast_ref(),
         app.lock_chip.upcast_ref(),
         app.low_light_chip.upcast_ref(),
         app.fps_toggle.upcast_ref(),
@@ -866,6 +928,7 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
 
     app.start_backend();
     app.connect_input();
+    app.connect_swipes();
 
     let a = app.clone();
     glib::spawn_future_local(async move {
@@ -1067,7 +1130,7 @@ fn mean_luma(frame: &Frame) -> Option<f64> {
             n += 1;
         }
     }
-    (n > 0).then(|| sum / n as f64)
+    (n > 0).then_some(sum / n as f64)
 }
 
 fn format_zoom(z: f64) -> String {
@@ -1321,6 +1384,7 @@ impl App {
                 self.locator.borrow_mut().take();
                 self.error("No location for tags: turn on Location in the quick settings");
             }
+            Msg::Scanned(camera, found) => self.scanned(&camera, found),
             Msg::Remote(cmd) => match cmd.as_str() {
                 "shutter" => self.press_shutter(),
                 other => tracing::warn!(command = other, "unknown remote command"),
@@ -1370,6 +1434,7 @@ impl App {
             self.status_box.set_visible(false);
             *self.shown_camera.borrow_mut() = Some(camera);
             self.shown_size.set(size);
+            self.scan();
             self.fps.borrow_mut().tick();
         }
     }
@@ -1395,6 +1460,111 @@ impl App {
         );
         self.viewfinder
             .set_frame(copy.upcast(), self.viewfinder.placement());
+    }
+
+    /// Whether the preview is searched for QR codes now.
+    fn scanning(&self) -> bool {
+        self.settings.borrow().qr_codes
+            && !self.suspended.get()
+            && self.recording.borrow().is_none()
+            && self.countdown.borrow().is_none()
+            && self.merging.get().is_none()
+            && self.mode_photo.is_active()
+            && self
+                .controller
+                .borrow()
+                .as_ref()
+                .is_some_and(|c| !c.view().capturing)
+    }
+
+    /// Hand the frame on screen to the scanner, if it's idle.
+    fn scan(&self) {
+        let now = Instant::now();
+        if self
+            .last_scan
+            .get()
+            .is_some_and(|t| now.duration_since(t) < qr::SCAN_EVERY)
+            || !self.scanning()
+        {
+            return;
+        }
+        let (Some(camera), Some((pixels, width, height, stride))) = (
+            self.shown_camera.borrow().clone(),
+            self.last_pixels.borrow().clone(),
+        ) else {
+            return;
+        };
+        let job = ScanJob {
+            camera,
+            pixels,
+            width,
+            height,
+            stride,
+        };
+        if self.scanner.try_send(job).is_ok() {
+            self.last_scan.set(Some(now));
+        }
+    }
+
+    fn scanned(self: &Rc<Self>, camera: &str, found: Option<qr::Found>) {
+        if self.qr_card.is_busy() {
+            return;
+        }
+        let found = found
+            .filter(|_| self.scanning() && self.shown_camera.borrow().as_deref() == Some(camera))
+            .and_then(|f| self.on_picture(camera, f));
+        let changed = self.qr.borrow_mut().update(found, Instant::now());
+        if changed {
+            let text = self.qr.borrow().current().map(|f| f.text.clone());
+            match text {
+                Some(t) if self.qr_closed.borrow().as_ref() == Some(&t) => self.qr_card.hide(),
+                Some(t) => {
+                    self.qr_closed.take();
+                    self.qr_card.show(&t);
+                }
+                None => {
+                    self.qr_closed.take();
+                    self.qr_card.hide();
+                }
+            }
+        }
+        self.refresh();
+    }
+
+    /// The code with its corners on the upright picture, if its middle is
+    /// on the screen: a code cut away by the zoom is not in view.
+    fn on_picture(&self, camera: &str, mut f: qr::Found) -> Option<qr::Found> {
+        let t = self.controller.borrow().as_ref()?.transform(camera)?;
+        f.corners = f
+            .corners
+            .map(|(x, y)| omacam_core::focus::frame_to_picture(x, y, &t));
+        let u = f.corners.iter().map(|c| c.0).sum::<f64>() / 4.0;
+        let v = f.corners.iter().map(|c| c.1).sum::<f64>() / 4.0;
+        let (x, y) = self.viewfinder.widget_point(u, v)?;
+        let (w, h) = (
+            self.viewfinder.width() as f32,
+            self.viewfinder.height() as f32,
+        );
+        ((0.0..1.0).contains(&u)
+            && (0.0..1.0).contains(&v)
+            && (0.0..w).contains(&x)
+            && (0.0..h).contains(&y))
+        .then_some(f)
+    }
+
+    fn close_card(self: &Rc<Self>) {
+        *self.qr_closed.borrow_mut() = self.qr.borrow().current().map(|f| f.text.clone());
+        self.qr_card.hide();
+        self.refresh();
+    }
+
+    /// The part of the top that the phone's camera hole takes.
+    fn safe_top(&self) -> i32 {
+        if self.has_shell && self.window.is_fullscreen() {
+            SAFE_TOP
+        } else {
+            0
+        }
     }
 
     fn placement_for(&self, camera: &str) -> Placement {
@@ -1686,11 +1856,47 @@ impl App {
         } else {
             None
         };
+        // Elsewhere nothing looks for codes: the card would stay forever.
+        let codes = settings.qr_codes
+            && self.mode_photo.is_active()
+            && self.recording.borrow().is_none()
+            && !self.suspended.get();
+        if !codes && !self.qr_card.is_busy() && self.qr_card.root.is_visible() {
+            self.qr.borrow_mut().clear();
+            self.qr_card.hide();
+        }
+        let fill = settings.fill;
+        if self.controls.has_css_class("fill") != fill {
+            if fill {
+                self.window.add_css_class("fill");
+                self.controls.add_css_class("fill");
+            } else {
+                self.window.remove_css_class("fill");
+                self.controls.remove_css_class("fill");
+            }
+        }
+        if self.fill_toggle.is_active() != fill {
+            self.fill_toggle.set_active(fill);
+        }
+        let safe_top = self.safe_top();
+        self.top_bar.set_margin_top(safe_top + 6);
+        let outline = {
+            let qr = self.qr.borrow();
+            qr.current()
+                .filter(|_| self.scanning() && qr.in_view(Instant::now()))
+                .map(|f| (f.corners, crate::theme::accent()))
+        };
         self.viewfinder.set_decor(Decor {
             aspect,
             grid: settings.grid.lines(),
             histogram,
             ring,
+            layout: Layout {
+                fill,
+                top: safe_top as f32,
+                bottom: self.controls.height() as f32,
+            },
+            outline,
         });
         let focus_note = match view.focus.map(|f| f.status) {
             Some(FocusStatus::FixedFocus) => Some("Fixed focus"),
@@ -1708,9 +1914,7 @@ impl App {
         let ex = &view.exposure;
         self.lock_chip.set_visible(ex.locked);
         self.low_light_chip.set_visible(view.low_light);
-        if self.controls_turn.get() != 0 {
-            self.place_banners();
-        }
+        self.place_banners();
         let video_mode = view.mode == omacam_core::controller::Mode::Video;
         self.fps_toggle
             .set_visible(video_mode && view.can_60fps && !view.recording);
@@ -2039,34 +2243,7 @@ impl App {
                 return glib::Propagation::Proceed;
             };
             if key == gdk::Key::Escape {
-                let (has_cameras, capturing) = a
-                    .controller
-                    .borrow()
-                    .as_ref()
-                    .map_or((false, false), |c| (c.has_cameras(), c.view().capturing));
-                let recording = a.recording.borrow().is_some();
-                let pro_panel_open = a
-                    .pro_panel
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|p| p.root.is_visible());
-                match escape_action(recording, capturing, pro_panel_open, has_cameras) {
-                    EscapeAction::Ignore => {}
-                    EscapeAction::CloseProPanel => {
-                        if a.pro_toggle.is_active() {
-                            a.pro_toggle.set_active(false);
-                        } else {
-                            a.set_pro(false);
-                        }
-                    }
-                    EscapeAction::CloseWindow => a.window.close(),
-                    EscapeAction::GoHome => {
-                        if let Err(e) = go_home() {
-                            tracing::debug!(error = %e, "omamobile-home");
-                            a.window.close();
-                        }
-                    }
-                }
+                a.back();
                 return glib::Propagation::Stop;
             }
             let volume = matches!(key, gdk::Key::AudioLowerVolume | gdk::Key::AudioRaiseVolume);
@@ -2129,6 +2306,136 @@ impl App {
                 *a.unfocus_source.borrow_mut() = Some(id);
             }
         });
+    }
+
+    /// Back: the shell's edge swipe (Escape), or the app's own.
+    fn back(self: &Rc<Self>) {
+        if self.qr_card.root.is_visible() && !self.qr_card.is_busy() {
+            self.close_card();
+            return;
+        }
+        let (has_cameras, capturing) = self
+            .controller
+            .borrow()
+            .as_ref()
+            .map_or((false, false), |c| (c.has_cameras(), c.view().capturing));
+        let recording = self.recording.borrow().is_some();
+        let pro_panel_open = self
+            .pro_panel
+            .borrow()
+            .as_ref()
+            .is_some_and(|p| p.root.is_visible());
+        match escape_action(recording, capturing, pro_panel_open, has_cameras) {
+            EscapeAction::Ignore => {}
+            EscapeAction::CloseProPanel => {
+                if self.pro_toggle.is_active() {
+                    self.pro_toggle.set_active(false);
+                } else {
+                    self.set_pro(false);
+                }
+            }
+            EscapeAction::CloseWindow => self.window.close(),
+            EscapeAction::GoHome => {
+                if let Err(e) = go_home() {
+                    tracing::debug!(error = %e, "omamobile-home");
+                    self.window.close();
+                }
+            }
+        }
+    }
+
+    /// In full screen the shell's swipes are off, so these stand in: from
+    /// the sides back, from the bottom home.
+    fn connect_swipes(self: &Rc<Self>) {
+        let drag = gtk::GestureDrag::new();
+        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let a = Rc::downgrade(self);
+        drag.connect_drag_begin(move |_, x, y| {
+            let Some(a) = a.upgrade() else { return };
+            let (w, h) = (a.window.width() as f64, a.window.height() as f64);
+            let here = a.has_shell && a.window.is_fullscreen();
+            a.swipe.set(swipe_from(x, y, w, h).filter(|_| here));
+        });
+        let a = Rc::downgrade(self);
+        drag.connect_drag_update(move |g, dx, dy| {
+            let Some(a) = a.upgrade() else { return };
+            let Some(swipe) = a.swipe.get() else { return };
+            let Some(far) = swipe_progress(swipe, dx, dy) else {
+                a.swipe.set(None);
+                a.edge_hint.set_visible(false);
+                return;
+            };
+            if dx.hypot(dy) > 10.0 {
+                g.set_state(gtk::EventSequenceState::Claimed);
+            }
+            let start = g.start_point().unwrap_or_default();
+            a.show_swipe(swipe, far, start, (dx, dy));
+        });
+        let a = Rc::downgrade(self);
+        drag.connect_drag_end(move |_, dx, dy| {
+            let Some(a) = a.upgrade() else { return };
+            a.edge_hint.set_visible(false);
+            let Some(swipe) = a.swipe.take() else { return };
+            if swipe_progress(swipe, dx, dy).is_none_or(|far| far < 1.0) {
+                return;
+            }
+            match swipe {
+                Swipe::Left | Swipe::Right => match a.settings_dialog.borrow_mut().take() {
+                    Some(d) if d.is_mapped() => {
+                        d.close();
+                    }
+                    _ => a.back(),
+                },
+                Swipe::Up => a.leave(),
+            }
+        });
+        let a = Rc::downgrade(self);
+        drag.connect_cancel(move |_, _| {
+            if let Some(a) = a.upgrade() {
+                a.swipe.set(None);
+                a.edge_hint.set_visible(false);
+            }
+        });
+        self.window.add_controller(drag);
+    }
+
+    /// A square with an arrow that follows the finger, solid once letting
+    /// go would do something.
+    fn show_swipe(&self, swipe: Swipe, far: f64, start: (f64, f64), moved: (f64, f64)) {
+        let (w, h) = (self.window.width(), self.window.height());
+        let (icon, x, y) = match swipe {
+            Swipe::Left => (
+                "go-previous-symbolic",
+                (far * 44.0) as i32 - 36,
+                start.1 as i32 - 70,
+            ),
+            Swipe::Right => (
+                "go-previous-symbolic",
+                w - 4 - (far * 44.0) as i32,
+                start.1 as i32 - 70,
+            ),
+            Swipe::Up => (
+                "go-home-symbolic",
+                w / 2 - 20,
+                h - 44 + (moved.1 as i32).clamp(-120, 0),
+            ),
+        };
+        self.edge_hint.set_icon_name(Some(icon));
+        self.edge_hint.set_halign(gtk::Align::Start);
+        self.edge_hint.set_margin_start(x.clamp(0, (w - 40).max(0)));
+        self.edge_hint.set_margin_top(y.clamp(0, (h - 40).max(0)));
+        self.edge_hint
+            .set_opacity(if far >= 1.0 { 1.0 } else { 0.25 + far * 0.4 });
+        self.edge_hint.set_visible(far > 0.1);
+    }
+
+    /// To the home screen. The camera stops there: the window is out of
+    /// sight. A recording goes to its file first.
+    fn leave(self: &Rc<Self>) {
+        self.stop_recording();
+        if let Err(e) = go_home() {
+            tracing::debug!(error = %e, "omamobile-home");
+        }
     }
 
     fn set_suspended(self: &Rc<Self>, suspended: bool) {
@@ -2198,11 +2505,17 @@ impl App {
     fn place_banners(&self) {
         let turn = self.controls_turn.get();
         let banners: [(&gtk::Widget, i32); 3] = [
-            (self.rec_label.upcast_ref(), 14),
-            (self.lock_chip.upcast_ref(), 50),
-            (self.low_light_chip.upcast_ref(), 86),
+            (self.rec_label.upcast_ref(), 60),
+            (self.lock_chip.upcast_ref(), 100),
+            (self.low_light_chip.upcast_ref(), 140),
         ];
+        let upright = matches!(turn, 0 | 180);
         for (w, inset) in banners {
+            let inset = if upright {
+                inset + self.safe_top()
+            } else {
+                inset - 46
+            };
             let (_, width, _, _) = w.measure(gtk::Orientation::Horizontal, -1);
             let (_, height, _, _) = w.measure(gtk::Orientation::Vertical, -1);
             // Turned a quarter, the banner's middle sits `inset` plus half
@@ -2712,6 +3025,9 @@ impl App {
                 a.apply(out);
             }
             a.location_setting_changed();
+            if a.has_shell && a.window.is_fullscreen() != s.fullscreen {
+                a.window.set_fullscreened(s.fullscreen);
+            }
             a.refresh();
         });
         // A phone-width window gets the sheet from the bottom, in reach of
@@ -3079,7 +3395,8 @@ fn luma_histogram(px: &[u8], w: u32, h: u32, stride: u32, bins: usize) -> Vec<f3
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_action, no_cameras_timed_out, EscapeAction, NO_CAMERAS_AFTER};
+    use super::{escape_action, no_cameras_timed_out, swipe_from, swipe_progress};
+    use super::{EscapeAction, Swipe, NO_CAMERAS_AFTER};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -3095,6 +3412,22 @@ mod tests {
             Some(start),
             start + NO_CAMERAS_AFTER + Duration::from_secs(5)
         ));
+    }
+
+    #[test]
+    fn swipes_start_at_the_edges_and_keep_their_way() {
+        let from = |x, y| swipe_from(x, y, 360.0, 800.0);
+        assert_eq!(from(5.0, 400.0), Some(Swipe::Left));
+        assert_eq!(from(355.0, 400.0), Some(Swipe::Right));
+        assert_eq!(from(180.0, 790.0), Some(Swipe::Up));
+        assert_eq!(from(5.0, 795.0), Some(Swipe::Up));
+        assert_eq!(from(180.0, 400.0), None);
+        assert_eq!(swipe_progress(Swipe::Left, 70.0, 10.0), Some(1.0));
+        assert_eq!(swipe_progress(Swipe::Left, -70.0, 0.0), Some(0.0));
+        assert_eq!(swipe_progress(Swipe::Right, -30.0, 0.0), Some(0.5));
+        assert_eq!(swipe_progress(Swipe::Up, 5.0, -90.0), Some(1.0));
+        assert_eq!(swipe_progress(Swipe::Up, 40.0, -10.0), None);
+        assert_eq!(swipe_progress(Swipe::Left, 10.0, 60.0), None);
     }
 
     #[test]

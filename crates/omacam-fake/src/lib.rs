@@ -101,6 +101,8 @@ pub struct Options {
     /// The highest frame rate every camera's modes report (as libcamera's
     /// FrameDurationLimits would); None reports none.
     pub max_fps: Option<f64>,
+    /// A QR code with this text hangs in the scene.
+    pub qr: Option<String>,
 }
 
 impl Default for Options {
@@ -113,6 +115,7 @@ impl Default for Options {
             max_size: Size::new(1008, 760),
             scene_light: 1.0,
             max_fps: None,
+            qr: None,
         }
     }
 }
@@ -235,6 +238,27 @@ fn tint(id: &str) -> [u8; 3] {
         80 + ((h >> 8) & 0x7f) as u8,
         80 + ((h >> 16) & 0x7f) as u8,
     ]
+}
+
+/// Draw `text` as a QR code, off the middle, with its quiet zone.
+fn hang_qr(px: &mut [u8], size: Size, text: &str) {
+    let Ok(code) = qrcode::QrCode::new(text) else {
+        return;
+    };
+    let (n, dark) = (code.width(), code.to_colors());
+    let (w, h) = (size.width as usize, size.height as usize);
+    let module = (w.min(h) / 2 / (n + 8)).max(1);
+    let side = module * (n + 8);
+    let (left, top) = ((w * 2 / 5).saturating_sub(side / 2), (h - side.min(h)) / 2);
+    for y in 0..side.min(h - top) {
+        for x in 0..side.min(w - left) {
+            let (col, row) = (x / module, y / module);
+            let inside = (4..n + 4).contains(&col) && (4..n + 4).contains(&row);
+            let black = inside && dark[(row - 4) * n + col - 4] == qrcode::Color::Dark;
+            let i = ((top + y) * w + left + x) * 4;
+            px[i..i + 3].fill(if black { 15 } else { 240 });
+        }
+    }
 }
 
 fn fit(size: Size, max: Size) -> Size {
@@ -447,13 +471,17 @@ fn step(s: &mut Stream, sink: &EventSink, opts: &Options, epoch: Instant) {
     let start = s.controls.exposure_us.unwrap_or(settle_t) as f64;
     let k = 0.5f64.powi(s.sequence.min(30) as i32);
     let exposure = (settle_t as f64 + (start - settle_t as f64) * k) as i32;
+    let mut picture = render(s);
+    if let Some(text) = &opts.qr {
+        hang_qr(&mut picture, s.size, text);
+    }
     sink(Event::Frame(Frame {
         generation: s.generation,
         camera: s.camera.clone(),
         size: s.size,
         stride: s.size.width * 4,
         layout: PixelLayout::Xrgb8888,
-        data: FrameData::Memory(render(s)),
+        data: FrameData::Memory(picture),
         meta: FrameMeta {
             sequence: s.sequence,
             timestamp_ns: now.duration_since(epoch).as_nanos() as u64,

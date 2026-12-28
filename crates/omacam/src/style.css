@@ -1,0 +1,150 @@
+/* The look of Omamobile's own apps (Files, Gallery, Clock): the theme's
+   monospace font, its colors and corner radius, flat surfaces, and the accent
+   for what is chosen. --om-* come from theme.rs. */
+window.omacam { background: black; font-family: monospace; }
+window.omacam viewfinder { background: black; }
+window.omacam button { font-family: monospace; }
+
+/* Over the picture everything has a ground of its own, to be readable on
+   white and on black. */
+.omacam-controls {
+  padding: 10px 16px 14px 16px;
+  background: var(--om-raised);
+  border-top: 1px solid var(--om-separator);
+}
+.fill .omacam-controls { background: color-mix(in srgb, var(--om-raised) 78%, transparent); }
+
+.zoom-pill {
+  min-width: 48px; min-height: 40px; padding: 0 4px; border-radius: var(--om-radius);
+  background: transparent; color: var(--om-detail); font-weight: normal; font-size: 13px;
+  box-shadow: none;
+}
+.zoom-pill.active { background: var(--om-selection); color: var(--window-fg-color); font-weight: bold; }
+
+.shutter {
+  min-width: 60px; min-height: 60px; padding: 0; margin: 6px;
+  border-radius: var(--om-radius-big);
+  background: var(--window-fg-color);
+  box-shadow: none;
+  outline: 3px solid var(--window-fg-color); outline-offset: 4px;
+}
+.shutter:active { background: var(--accent-bg-color); }
+.shutter.busy { background: var(--accent-bg-color); }
+.shutter.record { background: #e5383b; }
+.shutter.recording { background: #e5383b; margin: 18px; min-width: 36px; min-height: 36px; outline-offset: 16px; }
+
+.mode-switch button {
+  min-height: 45px; min-width: 60px; padding: 0 6px; border-radius: 0;
+  background: transparent; color: var(--om-detail); font-weight: normal; font-size: 13px;
+  box-shadow: none; border-top: 3px solid transparent;
+}
+.mode-switch button:checked { color: var(--accent-bg-color); font-weight: bold; border-top-color: var(--accent-bg-color); }
+
+.round-button {
+  min-width: 52px; min-height: 52px; padding: 0; margin: 0; border-radius: var(--om-radius);
+  background: var(--om-surface); color: var(--window-fg-color);
+  border: 1px solid var(--om-separator); box-shadow: none;
+}
+.round-button:active { background: var(--om-selection); }
+.top-button {
+  min-width: 46px; min-height: 46px; padding: 0; border-radius: var(--om-radius);
+  background: color-mix(in srgb, var(--window-bg-color) 62%, transparent);
+  color: var(--window-fg-color); font-weight: bold; font-size: 12px;
+  border: 1px solid transparent; box-shadow: none;
+}
+.top-button:checked { color: var(--accent-bg-color); border-color: var(--accent-bg-color); }
+
+.rec-timer {
+  background: #e5383b; color: white; font-weight: bold;
+  border-radius: var(--om-radius); padding: 6px 12px; font-feature-settings: "tnum";
+}
+.zoom-indicator, .status {
+  color: var(--window-fg-color); font-weight: bold;
+  background: color-mix(in srgb, var(--window-bg-color) 78%, transparent);
+  border-radius: var(--om-radius); padding: 8px 14px;
+}
+.zoom-indicator { font-size: 18px; }
+.status-close {
+  min-height: 48px; padding: 0 24px; border-radius: var(--om-radius);
+  background: var(--om-surface); color: var(--window-fg-color);
+  border: 1px solid var(--om-separator); box-shadow: none;
+}
+.lens-label {
+  color: white; font-size: 12px; text-shadow: 0 0 3px black, 0 0 2px black;
+}
+.debug {
+  font-size: 11px; color: #9f9;
+  background: rgba(0,0,0,0.55); padding: 4px 6px;
+}
+scale.zoom-slider trough { min-height: 4px; }
+scale.zoom-slider { color: var(--window-fg-color); }
+.pro-panel { padding: 0 8px; }
+.pro-chip {
+  min-height: 48px; padding: 2px 4px; border-radius: var(--om-radius);
+  background: color-mix(in srgb, var(--window-bg-color) 72%, transparent);
+  color: var(--window-fg-color); box-shadow: none;
+}
+.pro-chip.manual, .pro-chip:checked { color: var(--accent-bg-color); }
+.pro-chip-name { font-size: 10px; opacity: 0.75; }
+.pro-chip-value { font-size: 13px; font-weight: bold; font-feature-settings: "tnum"; }
+.pro-editor {
+  background: color-mix(in srgb, var(--window-bg-color) 78%, transparent);
+  border-radius: var(--om-radius); padding: 6px 10px;
+}
+.pro-auto, .pro-preset {
+  min-height: 40px; min-width: 40px; padding: 0 8px; border-radius: var(--om-radius);
+  background: var(--om-surface); color: var(--window-fg-color); box-shadow: none; font-size: 12px;
+}
+.pro-auto:checked, .pro-preset:checked { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+.pro-value { color: var(--window-fg-color); font-weight: bold; font-feature-settings: "tnum"; }
+.lock-chip {
+  background: var(--accent-bg-color); color: var(--accent-fg-color); font-weight: bold;
+  border-radius: var(--om-radius); padding: 6px 12px;
+}
+scale.ev-slider { color: #ffd54f; }
+.note-chip {
+  background: color-mix(in srgb, var(--window-bg-color) 78%, transparent);
+  color: var(--window-fg-color); font-size: 12px;
+  border-radius: var(--om-radius); padding: 6px 12px;
+}
+
+/* A QR code's card, like the sheets of the other apps. */
+.qr-card {
+  background: var(--om-raised); color: var(--window-fg-color);
+  border-top: 1px solid var(--om-separator); padding: 12px 16px 12px 20px;
+}
+.qr-kind { font-size: 12px; color: var(--om-detail); }
+.qr-title { font-size: 19px; font-weight: bold; }
+.qr-detail { font-size: 12px; color: var(--om-detail); }
+.qr-card button {
+  min-height: 48px; padding: 0 16px; border-radius: var(--om-radius); font-weight: normal;
+  background: var(--om-surface); color: var(--window-fg-color);
+  border: 1px solid var(--om-separator); box-shadow: none;
+}
+.qr-card button.primary { background: var(--accent-bg-color); color: var(--accent-fg-color); border-color: transparent; }
+.qr-card button.close { background: transparent; border-color: transparent; min-width: 48px; padding: 0; }
+
+/* The app's own edge swipes in full screen. */
+.edge-hint {
+  background: var(--accent-bg-color); color: var(--accent-fg-color);
+  border-radius: var(--om-radius); min-width: 40px; min-height: 40px;
+}
+
+/* The settings sheet and messages. */
+window.omacam sheet { border-radius: 0; background: var(--om-raised); }
+window.omacam dialog button { border-radius: var(--om-radius); }
+window.omacam dialog list.boxed-list row button { min-width: 44px; min-height: 44px; }
+window.omacam dialog list.boxed-list { border-radius: var(--om-radius); background: var(--om-surface); box-shadow: none; }
+window.omacam dialog list.boxed-list row { border-radius: 0; }
+window.omacam switch, window.omacam switch > slider { border-radius: var(--om-radius); box-shadow: none; }
+window.omacam toast {
+  border-radius: var(--om-radius); background: var(--om-raised); color: var(--window-fg-color);
+  border: 1px solid var(--om-separator);
+}
+
+/* Held sideways, the controls turn in place (the layout stays portrait),
+   as phone cameras do. */
+.turnable { transition: transform 250ms ease-out; }
+window.turn-90 .turnable, window.turn-90 toast { transform: rotate(-90deg); }
+window.turn-270 .turnable, window.turn-270 toast { transform: rotate(90deg); }
+window.turn-180 .turnable, window.turn-180 toast { transform: rotate(180deg); }

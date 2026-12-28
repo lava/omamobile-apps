@@ -12,3 +12,4 @@ workspace = true
 [dependencies]
 omacam-core.workspace = true
 tracing.workspace = true
+qrcode = { version = "0.15", default-features = false }

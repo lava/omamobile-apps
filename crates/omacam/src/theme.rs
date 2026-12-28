@@ -12,7 +12,7 @@
 //! to match. Without it, the app stays on stock Adwaita and follows the
 //! desktop's dark/light preference.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,6 +25,57 @@ use gtk::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
 
+thread_local! {
+    /// The theme's accent, for what is drawn by hand.
+    static ACCENT: Cell<Rgb> = const { Cell::new(Rgb(0x35, 0x84, 0xe4)) };
+    /// Hyprland's corner radius, which Omamobile's apps share.
+    static RADIUS: Cell<i64> = const { Cell::new(0) };
+}
+
+pub fn accent() -> gtk::gdk::RGBA {
+    let Rgb(r, g, b) = ACCENT.get();
+    gtk::gdk::RGBA::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0)
+}
+
+/// Ask Hyprland for its corner radius, and style again if it changed.
+fn ask_radius(provider: &gtk::CssProvider, theme_dir: &Path) {
+    let argv: [&std::ffi::OsStr; 4] = [
+        "hyprctl".as_ref(),
+        "-j".as_ref(),
+        "getoption".as_ref(),
+        "decoration:rounding".as_ref(),
+    ];
+    let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+    let Ok(process) = gio::Subprocess::newv(&argv, flags) else {
+        return;
+    };
+    let (provider, theme_dir) = (provider.clone(), theme_dir.to_path_buf());
+    glib::spawn_future_local(async move {
+        let Ok((Some(out), _)) = process.communicate_utf8_future(None).await else {
+            return;
+        };
+        if let Some(radius) = radius_from(&out).filter(|r| RADIUS.replace(*r) != *r) {
+            tracing::debug!(radius, "corners");
+            style(&provider, &theme_dir);
+        }
+    });
+}
+
+/// `"int": 8` in hyprctl's answer.
+fn radius_from(json: &str) -> Option<i64> {
+    let rest = json
+        .split_once("\"int\"")?
+        .1
+        .trim_start()
+        .strip_prefix(':')?;
+    let digits: String = rest
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse::<i64>().ok().map(|r| r.min(64))
+}
+
 /// Directory whose `theme` child Omarchy replaces on a theme change.
 fn omarchy_current_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/state/omarchy/current"))
@@ -36,7 +87,6 @@ pub fn follow_omarchy_theme() -> Option<gio::FileMonitor> {
     let current = omarchy_current_dir()?;
     if !current.is_dir() {
         tracing::debug!("no Omarchy theme state; using stock Adwaita");
-        return None;
     }
     let display = gtk::gdk::Display::default()?;
     let provider = gtk::CssProvider::new();
@@ -77,6 +127,20 @@ pub fn follow_omarchy_theme() -> Option<gio::FileMonitor> {
 }
 
 fn apply(provider: &gtk::CssProvider, theme_dir: &Path) {
+    style(provider, theme_dir);
+    ask_radius(provider, theme_dir);
+}
+
+/// What the app is styled with where there is no Omarchy theme.
+const PLAIN: &str = ":root {
+  --om-surface: var(--card-bg-color); --om-raised: var(--dialog-bg-color);
+  --om-detail: color-mix(in srgb, var(--window-fg-color) 72%, transparent);
+  --om-separator: color-mix(in srgb, var(--window-fg-color) 14%, transparent);
+  --om-selection: color-mix(in srgb, var(--accent-bg-color) 32%, transparent);
+  --om-radius: 8px; --om-radius-big: 30px;
+}";
+
+fn style(provider: &gtk::CssProvider, theme_dir: &Path) {
     let style = adw::StyleManager::default();
     match Palette::load(theme_dir) {
         Some(palette) => {
@@ -85,12 +149,13 @@ fn apply(provider: &gtk::CssProvider, theme_dir: &Path) {
                 Mode::Dark => adw::ColorScheme::ForceDark,
                 Mode::Light => adw::ColorScheme::ForceLight,
             });
-            provider.load_from_string(&palette.css());
+            ACCENT.set(palette.accent);
+            provider.load_from_string(&palette.css(RADIUS.get()));
         }
         None => {
             tracing::info!("no Omarchy palette; using stock Adwaita");
             style.set_color_scheme(adw::ColorScheme::Default);
-            provider.load_from_string("");
+            provider.load_from_string(PLAIN);
         }
     }
 }
@@ -239,7 +304,7 @@ impl Palette {
     /// CSS that overrides the libadwaita palette variables. The standalone
     /// colors (`--accent-color` etc.) are left alone: Adwaita derives them
     /// from these background colors.
-    pub fn css(&self) -> String {
+    pub fn css(&self, radius: i64) -> String {
         let (window, view, headerbar, raised) = match self.mode {
             Mode::Dark => (
                 self.background,
@@ -291,6 +356,26 @@ impl Palette {
         var("popover-fg-color", &fg);
         var("thumbnail-bg-color", &raised.css());
         var("thumbnail-fg-color", &fg);
+        // The shades of Omamobile's own apps (Omakit's theme.cpp).
+        let surface = self.lighter_background;
+        let surface = if surface == self.background {
+            self.background.mix(self.foreground, 0.06)
+        } else {
+            surface
+        };
+        var("om-surface", &surface.css());
+        var("om-raised", &surface.mix(self.foreground, 0.05).css());
+        var(
+            "om-detail",
+            &self.background.mix(self.foreground, 0.72).css(),
+        );
+        var("om-separator", &surface.mix(self.foreground, 0.14).css());
+        var(
+            "om-selection",
+            &self.background.mix(self.accent, 0.28).css(),
+        );
+        var("om-radius", &format!("{radius}px"));
+        var("om-radius-big", if radius > 0 { "30px" } else { "0px" });
         css.push_str("}\n");
         css
     }
@@ -418,7 +503,7 @@ blue = "#89b4fa"
 
     #[test]
     fn css_maps_palette_onto_adwaita_variables() {
-        let css = Palette::from_colors_toml(CATPPUCCIN, false).unwrap().css();
+        let css = Palette::from_colors_toml(CATPPUCCIN, false).unwrap().css(8);
         assert!(css.contains("--accent-bg-color: #89b4fa;"));
         assert!(css.contains("--accent-fg-color: rgb(0 0 6 / 80%);"));
         assert!(css.contains("--window-bg-color: #1e1e2e;"));
@@ -427,6 +512,17 @@ blue = "#89b4fa"
         assert!(css.contains("--window-fg-color: #cdd6f4;"));
         assert!(css.contains("--destructive-bg-color: #f38ba8;"));
         assert!(!css.contains("--accent-color:"));
+        assert!(css.contains("--om-radius: 8px;"));
+    }
+
+    #[test]
+    fn radius_from_hyprctl() {
+        let answer = "{\"option\": \"decoration:rounding\", \"int\": 8, \"set\": true }";
+        assert_eq!(radius_from(answer), Some(8));
+        assert_eq!(radius_from("{\"int\":0}"), Some(0));
+        for bad in ["", "no such option", "{\"int\": -3}", "{\"int\": \"8\"}"] {
+            assert_eq!(radius_from(bad), None, "{bad}");
+        }
     }
 
     #[test]

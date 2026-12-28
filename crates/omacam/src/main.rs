@@ -7,11 +7,13 @@ mod location;
 mod photo;
 mod prefs;
 mod pro;
+mod qr_card;
 mod script;
 mod sensors;
 mod settings;
 mod theme;
 mod viewfinder;
+mod wifi;
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -96,6 +98,9 @@ pub struct Cli {
     /// 60 fps video).
     #[arg(long)]
     fake_fps: Option<f64>,
+    /// With --fake: a QR code with this text is in view.
+    #[arg(long)]
+    fake_qr: Option<String>,
 }
 
 /// The built-in lens table for this device, by its device-tree compatible.
@@ -148,6 +153,7 @@ pub fn spawn_backend(cli: &Cli, sink: EventSink) -> anyhow::Result<Box<dyn Backe
             omacam_fake::Options {
                 scene_light: cli.fake_light,
                 max_fps: cli.fake_fps,
+                qr: cli.fake_qr.clone(),
                 ..omacam_fake::Options::default()
             },
         )));

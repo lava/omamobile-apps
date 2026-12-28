@@ -105,7 +105,7 @@ pub fn dialog(
     let shape = adw::PreferencesGroup::builder().title("Picture").build();
     shape.add(&combo(
         "Aspect ratio",
-        Some("Cropped from the center of the frame"),
+        Some("Cut from the middle"),
         &Aspect::ALL,
         Aspect::label,
         s.aspect,
@@ -159,6 +159,14 @@ pub fn dialog(
         &state,
         &on_change,
         |s, v| s.grid = v,
+    ));
+    taking.add(&switch(
+        "QR codes",
+        "Show what a code in view says; nothing opens by itself",
+        s.qr_codes,
+        &state,
+        &on_change,
+        |s, v| s.qr_codes = v,
     ));
     taking.add(&later("Level", "Coming later"));
     taking.add(&switch(
@@ -256,6 +264,14 @@ pub fn dialog(
         .icon_name("preferences-other-symbolic")
         .build();
     let adv = adw::PreferencesGroup::builder().title("Advanced").build();
+    adv.add(&switch(
+        "Full screen",
+        "Cover the status bar and the dock; swipe up from the bottom to leave",
+        s.fullscreen,
+        &state,
+        &on_change,
+        |s, v| s.fullscreen = v,
+    ));
     adv.add(&switch(
         "Tap to focus",
         "Tap the picture to focus there",

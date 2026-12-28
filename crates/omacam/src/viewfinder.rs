@@ -92,6 +92,40 @@ pub fn fit(frame: (f32, f32), widget: (f32, f32), inset: f32) -> graphene::Rect 
     graphene::Rect::new(x, y, dw, dh)
 }
 
+/// How the picture sits in the widget.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Layout {
+    /// Fill the widget and cut off what doesn't fit, instead of showing
+    /// the whole picture.
+    pub fill: bool,
+    /// Pixels at the top and bottom that something else covers. The whole
+    /// picture is centered between them when it fits there.
+    pub top: f32,
+    pub bottom: f32,
+}
+
+/// Where a picture of `shown` size lands.
+pub fn place(shown: (f32, f32), widget: (f32, f32), layout: Layout) -> graphene::Rect {
+    let (w, h) = widget;
+    let whole = fit(shown, widget, 0.0);
+    let (dw, dh) = (whole.width(), whole.height());
+    if dw <= 0.0 || dh <= 0.0 {
+        return whole;
+    }
+    if layout.fill {
+        let s = (w / dw).max(h / dh);
+        let (dw, dh) = (dw * s, dh * s);
+        return graphene::Rect::new((w - dw) / 2.0, (h - dh) / 2.0, dw, dh);
+    }
+    let room = h - layout.top - layout.bottom;
+    let y = if dh <= room {
+        layout.top + (room - dh) / 2.0
+    } else {
+        layout.top.min(h - dh).max(0.0)
+    };
+    graphene::Rect::new(whole.x(), y, dw, dh)
+}
+
 /// The part of an upright frame of `frame` size that shows at `scale`:
 /// a centered rectangle (x, y, w, h) in frame pixels. Drawing clips the
 /// scaled frame to its fitted rectangle, so this is what fills it.
@@ -171,7 +205,8 @@ pub fn draw(
     };
     let (_, picture) = p.sizes((tex.width() as f32, tex.height() as f32));
     let shown = crop_to_aspect(picture, decor.aspect);
-    let rect = fit(shown, (w, h), 0.0);
+    let rect = place(shown, (w, h), decor.layout);
+    snapshot.push_clip(&graphene::Rect::new(0.0, 0.0, w, h));
     snapshot.push_clip(&rect);
     // The picture's area, a shade off black: where the frame's mode
     // doesn't reach (the main camera's 16:9 near 1x), the photo still
@@ -201,9 +236,13 @@ pub fn draw(
         }
     }
     snapshot.pop();
+    snapshot.pop();
     if let Some(bins) = decor.histogram.as_ref().filter(|b| !b.is_empty()) {
         let (hw, hh) = (120.0f32, 48.0f32);
-        let (x0, y0) = (rect.x() + 10.0, rect.y() + 40.0);
+        let (x0, y0) = (
+            rect.x().max(0.0) + 10.0,
+            rect.y().max(decor.layout.top) + 60.0,
+        );
         snapshot.append_color(
             &gdk::RGBA::new(0.0, 0.0, 0.0, 0.45),
             &graphene::Rect::new(x0, y0, hw, hh),
@@ -217,6 +256,23 @@ pub fn draw(
                 &graphene::Rect::new(x0 + i as f32 * bw, y0 + hh - 2.0 - h, bw.max(1.0), h),
             );
         }
+    }
+    if let Some((corners, color)) = &decor.outline {
+        let path = gsk::PathBuilder::new();
+        for (i, (u, v)) in corners.iter().enumerate() {
+            let (ur, vr) = picture_to_shown(*u, *v, picture, shown);
+            let x = rect.x() + rect.width() * ur as f32;
+            let y = rect.y() + rect.height() * vr as f32;
+            if i == 0 {
+                path.move_to(x, y);
+            } else {
+                path.line_to(x, y);
+            }
+        }
+        path.close();
+        let stroke = gsk::Stroke::new(3.0);
+        stroke.set_line_join(gsk::LineJoin::Round);
+        snapshot.append_stroke(&path.to_path(), &stroke, color);
     }
     if let Some(ring) = decor.ring {
         let (ur, vr) = picture_to_shown(ring.u, ring.v, picture, shown);
@@ -280,6 +336,9 @@ pub struct Decor {
     pub ring: Option<Ring>,
     /// A luma histogram (bins, each 0..1) to draw over the top left.
     pub histogram: Option<Vec<f32>>,
+    pub layout: Layout,
+    /// A QR code's corners on the whole upright picture (0..1).
+    pub outline: Option<([(f64, f64); 4], gdk::RGBA)>,
 }
 
 /// A focus ring at a point of the whole upright picture (0..1).
@@ -321,9 +380,10 @@ pub fn widget_to_picture(
     widget: (f32, f32),
     upright: (f32, f32),
     aspect: Option<f64>,
+    layout: Layout,
 ) -> Option<(f64, f64)> {
     let shown = crop_to_aspect(upright, aspect);
-    let rect = fit(shown, widget, 0.0);
+    let rect = place(shown, widget, layout);
     if rect.width() <= 0.0
         || x < rect.x()
         || y < rect.y()
@@ -436,7 +496,8 @@ impl Viewfinder {
         let p = self.placement();
         let (_, picture) = p.sizes((tex.width() as f32, tex.height() as f32));
         let shown = crop_to_aspect(picture, self.decor().aspect);
-        let rect = fit(shown, (self.width() as f32, self.height() as f32), 0.0);
+        let size = (self.width() as f32, self.height() as f32);
+        let rect = place(shown, size, self.decor().layout);
         let (su, sv) = picture_to_shown(u, v, picture, shown);
         Some((
             rect.x() + rect.width() * su as f32,
@@ -455,6 +516,7 @@ impl Viewfinder {
             (self.width() as f32, self.height() as f32),
             picture,
             self.decor().aspect,
+            self.decor().layout,
         )
     }
 
@@ -467,6 +529,28 @@ impl Viewfinder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filling_and_centering_between_the_controls() {
+        let (four_three, phone) = ((1508.0, 2008.0), (360.0, 800.0));
+        let layout = |fill| Layout {
+            fill,
+            top: 44.0,
+            bottom: 230.0,
+        };
+        let r = place(four_three, phone, layout(false));
+        assert!((r.width() - 360.0).abs() < 0.01);
+        assert!(r.y() > 44.0 && r.y() + r.height() < 570.0, "{r:?}");
+        let r = place(four_three, phone, layout(true));
+        assert!((r.height() - 800.0).abs() < 0.01);
+        assert!((r.x() + r.width() / 2.0 - 180.0).abs() < 0.01);
+        // The middle of the screen is the middle of the picture either way.
+        let mid = widget_to_picture(180.0, 400.0, phone, four_three, None, layout(true));
+        assert!((mid.unwrap().0 - 0.5).abs() < 1e-3 && (mid.unwrap().1 - 0.5).abs() < 1e-3);
+        // Too tall for the room (9:16 video): the controls cover its end.
+        let r = place((9.0, 16.0), phone, layout(false));
+        assert!((r.height() - 640.0).abs() < 0.01 && (r.y() - 44.0).abs() < 0.01);
+    }
 
     #[test]
     fn portrait_16_9_frame_fills_the_width_and_tops_out() {
@@ -645,15 +729,18 @@ mod tests {
             widget,
             up,
             Some(1.0),
+            Layout::default(),
         )
         .unwrap();
         assert!((c.0 - 0.5).abs() < 1e-6 && (c.1 - 0.5).abs() < 1e-6);
         // The top edge of a square crop is well inside the whole picture.
-        let top = widget_to_picture(r.x() + 1.0, r.y(), widget, up, Some(1.0)).unwrap();
+        let top = widget_to_picture(r.x() + 1.0, r.y(), widget, up, Some(1.0), Layout::default())
+            .unwrap();
         assert!(top.1 > 0.2 && top.1 < 0.25, "{top:?}");
         // Off the picture: nothing.
         assert!(
-            widget_to_picture(1.0, r.y() - 5.0, widget, up, Some(1.0)).is_none() || r.y() < 5.0
+            widget_to_picture(1.0, r.y() - 5.0, widget, up, Some(1.0), Layout::default()).is_none()
+                || r.y() < 5.0
         );
         // And back.
         let (u, v) = picture_to_shown(top.0, top.1, up, shown);
