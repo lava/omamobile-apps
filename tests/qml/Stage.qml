@@ -1,4 +1,5 @@
 import QtQuick
+import Omakit.Test
 import "../../app/qml"
 
 // The real interface on the fake backend. The ids here are what context properties are in the app.
@@ -10,24 +11,15 @@ Item {
     property alias theme: theme
     property alias shell: shell
     property int leaves: 0
-    property var drawings: ({})
     width: 360; height: 712
 
     FakeTheme { id: theme }
+    Drawings { id: drawings }
     FakeFiles { id: files }
     FakeSelection { id: selection }
     FakeApp { id: app }
 
-    function icon(name, color) {
-        if (!(name in drawings)) {
-            const xhr = new XMLHttpRequest()
-            xhr.open("GET", Qt.resolvedUrl("../../app/qml/icons/" + name + ".svg"), false)
-            xhr.send()
-            if (!xhr.responseText) console.warn("no drawing for icon " + name)
-            drawings[name] = xhr.responseText
-        }
-        return "data:image/svg+xml," + encodeURIComponent(drawings[name].replace(/#000/g, "#" + String(color).slice(-6)))
-    }
+    function icon(name, color) { return drawings.url(name, color) }
     function entry(name, kind, more) {
         const dir = kind === "folder"
         return Object.assign({

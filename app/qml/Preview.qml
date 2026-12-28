@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A picture, a PDF or a text, shown without leaving. Two fingers or a double tap make pictures and pages larger.
 import QtQuick
+import Omakit
 
 Rectangle {
     id: preview

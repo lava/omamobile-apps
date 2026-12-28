@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
+import Omakit
 
 ActionSheet {
     readonly property var prefs: app.prefs || ({})

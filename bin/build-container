@@ -4,39 +4,28 @@
 # The phone does nothing. Leaves build/omafiles.
 #   bin/build-container           only the app
 #   bin/build-container --test    the Qt layer's, the interface's and the end-to-end tests as well
-# OMAFILES_IMAGE is an arm64 Arch image with gcc, make and qt6-base,
-# -declarative, -svg and -wayland and poppler, no newer than the phone's.
+# OMAFILES_IMAGE is an arm64 Arch image with what omakit/bin/container.sh asks for, and poppler.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-image=${OMAFILES_IMAGE:-omafiles-build:latest} jobs=${OMAFILES_JOBS:-5}
+home_name=omafiles OMAKIT_IMAGE=${OMAFILES_IMAGE:-omafiles-build:latest} OMAKIT_JOBS=${OMAFILES_JOBS:-5}
+. "${OMAKIT:-$root/../omakit}/bin/container.sh"
 target=aarch64-unknown-linux-gnu
 nice -n 10 cargo build --release --locked --target "$target" -j "$jobs" --manifest-path "$root/core/Cargo.toml"
-mkdir -p "$root/build/arm64"
 cp "$root/core/target/$target/release/libomafiles_core.a" "$root/build/arm64/"
-box() {
-    nice -n 10 docker run --rm --init --network none --platform linux/arm64 --cpus "$jobs" -u "$(id -u):$(id -g)" \
-        -v "$root:/src:ro" -v "$root/build/arm64:/w" -w /w "$image" "$@"
-}
-make_in() { # DIR PROJECT
-    box sh -ec "mkdir -p /w/$1; cd /w/$1; qmake6 OMAFILES_CORE=/w/libomafiles_core.a /src/$2 >/dev/null; make -s -j$jobs"
-}
-make_in app omafiles.pro
+core=OMAFILES_CORE=/w/libomafiles_core.a
+make_in app omafiles.pro $core
 box sh -ec 'if ldd app/omafiles | grep "not found"; then exit 1; fi'
 install -m 755 "$root/build/arm64/app/omafiles" "$root/build/omafiles"
 echo "Built $root/build/omafiles"
 [ "${1:-}" = --test ] || exit 0
-make_in tests tests/app/app_tests.pro
-make_in e2e tests/app/e2e/e2e.pro
-# Each in a home of its own inside the container, which goes away with it.
-clean='h=$(mktemp -d /tmp/omafiles.XXXXXXXX); mkdir -p -m 700 $h/run $h/tmp $h/.config $h/.local/share $h/.local/state $h/.cache $h/pictures; touch $h/.omafiles-test-home; cd $h
-export HOME=$h TMPDIR=$h/tmp XDG_RUNTIME_DIR=$h/run XDG_CONFIG_HOME=$h/.config XDG_DATA_HOME=$h/.local/share XDG_STATE_HOME=$h/.local/state XDG_CACHE_HOME=$h/.cache XDG_DATA_DIRS=/usr/share LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software E2E_PICTURES=$h/pictures'
+make_in tests tests/app/app_tests.pro $core
+make_in e2e tests/app/e2e/e2e.pro $core
 status=0
-run() { # NAME COMMAND
-    if box bash -c "$clean; $2" > "$root/build/arm64/$1.log" 2>&1; then echo "PASS $1"; else echo "FAIL $1: build/arm64/$1.log"; return 1; fi
-}
-run qt-layer 'timeout 900 /w/tests/app_tests' & a=$!
-run end-to-end 'timeout 900 /w/e2e/e2e' & b=$!
-run interface 'timeout 1500 sh /src/tests/qml/run.sh' & c=$!
+# The end-to-end tests ask for this proof that the home is a pretend one.
+pretend='touch $HOME/.omafiles-test-home; mkdir $HOME/pictures; export E2E_PICTURES=$HOME/pictures'
+run_in qt-layer 'timeout 900 /w/tests/app_tests' & a=$!
+run_in end-to-end "$pretend; timeout 900 /w/e2e/e2e" & b=$!
+run_in interface 'timeout 1500 sh /src/tests/qml/run.sh' & c=$!
 wait $a || status=1; wait $b || status=1; wait $c || status=1
-run program 'timeout 300 dbus-run-session -- bash /src/tests/app/e2e/program.sh /w/app/omafiles' || status=1
+run_in program "$pretend; timeout 300 dbus-run-session -- bash /src/tests/app/e2e/program.sh /w/app/omafiles" || status=1
 exit $status

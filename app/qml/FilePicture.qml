@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The icon of a file, or its thumbnail once that is there.
 import QtQuick
+import Omakit
 
 Item {
     id: picture

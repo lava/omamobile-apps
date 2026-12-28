@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Builds from this checkout: cd packaging && makepkg
+# Builds from this checkout, with Omakit next to it: cd packaging && makepkg
 pkgname=omafiles
 pkgver=$(cat "${startdir:-.}/version")
 pkgrel=1

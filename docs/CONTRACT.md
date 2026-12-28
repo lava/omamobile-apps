@@ -4,7 +4,8 @@ A phone file manager in the spirit of Material Files (design only: that
 project is GPL-3.0, take no code, strings or icons from it).
 
     app/qml/*.qml      the interface            (QML, no file access of its own)
-    app/*.cpp, *.h     thin Qt layer            (list model, theme, icons, thumbnails)
+    app/*.cpp, *.h     thin Qt layer            (list model, clipboard, previews)
+    ../omakit/         shared with other apps   (controls, icons, theme, thumbnails)
     core/              all file work            (Rust staticlib, no Qt)
 
 ## 1. Core C ABI (core/omafiles_core.h)

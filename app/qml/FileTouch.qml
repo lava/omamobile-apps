@@ -4,6 +4,7 @@
 //   a tap opens, or toggles while something is selected;
 //   a long press selects, and is taken back if the same touch goes on to swipe.
 import QtQuick
+import Omakit
 
 MouseArea {
     id: touch

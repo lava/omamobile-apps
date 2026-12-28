@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The files, as a list or a grid, and what stands in for them: loading, empty, error.
 import QtQuick
+import Omakit
 
 Item {
     id: view

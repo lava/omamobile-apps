@@ -3,18 +3,15 @@
 #include "core.h"
 #include "filesmodel.h"
 #include "format.h"
-#include "iconprovider.h"
 #include "instance.h"
+#include "pageprovider.h"
 #include "selection.h"
+#include "setup.h"
 #include "theme.h"
-#include "thumbprovider.h"
 #include <QDir>
-#include <QFont>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQuickStyle>
-#include <QQuickWindow>
 #include <cstdio>
 #include <cstring>
 #include <unistd.h>
@@ -50,15 +47,10 @@ int main(int argc, char **argv) {
     const QString first = idFromArgument(argument);
 
     QGuiApplication application(argc, argv);
-    application.setApplicationName(QStringLiteral("omafiles"));
-    application.setApplicationDisplayName(QStringLiteral("Omafiles"));
-    application.setApplicationVersion(QStringLiteral(OMAFILES_VERSION));
-    application.setDesktopFileName(QStringLiteral("org.omamobile.Files")); // the Wayland app id
-    // Basic is Qt's bare style. Without this a desktop style from the
-    // environment could draw any control the interface uses.
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
+    const auto desktopId = QStringLiteral("org.omamobile.Files");
+    Omakit::prepare(application, QStringLiteral("omafiles"), QStringLiteral("Omafiles"), QStringLiteral(OMAFILES_VERSION), desktopId);
 
-    Instance instance;
+    Instance instance(desktopId);
     if (instance.handOver(first)) return 0;
 
     bool ended = false;
@@ -69,7 +61,6 @@ int main(int argc, char **argv) {
         FilesModel files;
         Selection selection(&files);
         AppController app(&core, &files, &selection);
-        application.setFont(QFont(theme.fontFamily()));
         const auto recolor = [&] { files.setIconColors(theme.folder(), theme.foreground()); };
         QObject::connect(&theme, &Theme::changed, &files, recolor);
         recolor();
@@ -78,25 +69,18 @@ int main(int argc, char **argv) {
         });
         {
             QQmlApplicationEngine engine;
-            engine.addImageProvider(QStringLiteral("icon"), new IconProvider);
-            engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider);
-            engine.addImageProvider(QStringLiteral("thumb"), new ThumbProvider);
-            engine.addImageProvider(QStringLiteral("picture"), new ThumbProvider(ThumbProvider::Picture));
-            engine.addImageProvider(QStringLiteral("page"), new ThumbProvider(ThumbProvider::Page));
+            Omakit::equip(engine, theme);
+            engine.addImageProvider(QStringLiteral("page"), new PageProvider);
             auto *context = engine.rootContext();
             context->setContextProperty(QStringLiteral("app"), &app);
             context->setContextProperty(QStringLiteral("files"), &files);
             context->setContextProperty(QStringLiteral("selection"), &selection);
-            context->setContextProperty(QStringLiteral("theme"), &theme);
             engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
             if (!engine.rootObjects().isEmpty()) {
                 app.openFirst(first);
                 QObject::connect(&instance, &Instance::openRequested, &app, [&](const QString &id) {
                     if (!id.isEmpty()) app.openFirst(id);
-                    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {
-                        window->show();
-                        window->requestActivate();
-                    }
+                    Omakit::raise(engine);
                 });
                 status = application.exec();
             }

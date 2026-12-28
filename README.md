@@ -4,12 +4,16 @@ A file manager for phones running Omamobile: one tap opens, long press
 selects, a swipe only ever scrolls. It follows the Omarchy theme.
 
     app/qml/      the interface (QML)
-    app/          a thin Qt layer: list model, theme, icons, thumbnails
+    app/          a thin Qt layer: list model, clipboard, previews
     core/         all file work (Rust, no Qt)
     tests/        app/ for the Qt layer and end to end, qml/ for the interface
     packaging/    PKGBUILD, desktop entry, icon, version
 
 [docs/CONTRACT.md](docs/CONTRACT.md) says how the parts fit and what each may do.
+
+The look, the basic controls, the icons, the theme and the image loading are
+Omakit's, a toolkit shared with other apps. Its checkout belongs next to this
+one (`../omakit`), or say where it is with `OMAKIT=/path`.
 
 ## Build
 
