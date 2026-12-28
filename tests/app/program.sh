@@ -18,6 +18,8 @@ ok "the app's C++" '"$dir/tests/app_tests"'
 
 "$dir/app/omaclock" 2> "$HOME/app.err" & app=$!
 ok "the app starts" 'soon "owned org.omamobile.Clock true"'
+# It takes the name first and then loads, which is slow under emulation; handing over waits only 3 s.
+ok "the app answers" 'dbus-send --session --print-reply --reply-timeout=60000 --dest=org.omamobile.Clock /Clock org.omamobile.Clock.Open string:alarms string: >/dev/null'
 ok "a second start hands over" 'timeout 30 "$dir/app/omaclock"'
 ok "and the first stays" 'kill -0 $app'
 kill $app; wait $app 2>/dev/null
