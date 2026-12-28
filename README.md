@@ -26,6 +26,11 @@ For a phone, in an ARM container (see `omakit/bin/container.sh`):
 
     bin/build-container [--test | --shots]
 
+Every test but the core's, on this machine, with Qt's test module (`QMAKE` says
+which Qt; also `interface`, `whole`, `shots` or `program` alone):
+
+    bin/test
+
 The core by itself:
 
     (cd core && cargo test)
