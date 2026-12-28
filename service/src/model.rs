@@ -232,9 +232,9 @@ impl Core {
                 }
             }
             // A single day that the clock went past while it was wrong, or before the look back.
-            if alarm.date.is_some() && alarm.enabled && alarm.after(alarm.floor, zone).is_none() {
+            if let Some(date) = alarm.date.filter(|_| alarm.enabled && alarm.after(alarm.floor, zone).is_none()) {
                 alarm.enabled = false;
-                due.push(resolve(alarm.date.unwrap(), alarm.time, zone));
+                due.push(resolve(date, alarm.time, zone));
             }
             let alarm = alarm.clone();
             for at in due {

@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build for a phone, and test, in an Arch Linux ARM container under emulation (Omakit's
+# bin/container.sh). Leaves build/omalarmd, build/omalarm and build/omaclock.
+#   bin/build-container               the programs
+#   bin/build-container --interface   only the interface's tests, and pictures in build/shots
+#   bin/build-container --test        the programs and all that is tested with them
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+home_name=omalarm
+. "$root/../omakit/bin/container.sh"
+interface() {
+    run_in interface 'OMAKIT_TEST_SECONDS=1500 sh /omakit/bin/qml-tests /src/tests/qml'
+}
+pictures() {
+    mkdir -p "$root/build/shots" "$root/build/arm64/qml"
+    # shots.qml becomes a test in a copy, as the checkout is read only in there.
+    run_in pictures 'mkdir -p s/app s/tests /w/shots; cp -r /src/app/qml s/app/; cp -r /src/tests/qml s/tests/; rm s/tests/qml/tst_*; export OMAKIT_TEST_SECONDS=1500 OMAKIT_SHOTS=/w/shots
+        sh /omakit/bin/qml-tests s/tests/qml Nothing 2>/dev/null; ls /w/shots; [ -s /w/shots/04-ring-dark.png ]'
+    cp "$root"/build/arm64/shots/*.png "$root/build/shots/"
+}
+if [ "${1:-}" = --interface ]; then
+    status=0; interface || status=1; pictures || status=1
+    exit $status
+fi
+# The Rust programs are compiled here and only linked in there, for its libraries.
+target=aarch64-unknown-linux-gnu
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$root/bin/arm-link" OMALARM_IMAGE="$image" \
+    nice -n 10 cargo build --release --locked --target "$target" -j "$jobs" --manifest-path "$root/service/Cargo.toml"
+for program in omalarmd omalarm; do install -m 755 "$root/service/target/$target/release/$program" "$root/build/$program"; done
+make_in app omaclock.pro
+box sh -ec 'if ldd app/omaclock | grep "not found"; then exit 1; fi'
+install -m 755 "$root/build/arm64/app/omaclock" "$root/build/omaclock"
+cp "$root"/build/{omalarmd,omalarm} "$root/build/arm64/"
+echo "Built $root/build/{omalarmd,omalarm,omaclock}"
+[ "${1:-}" = --test ] || exit 0
+make_in tests tests/app/app_tests.pro
+status=0
+run_in program 'timeout 600 bash /src/tests/app/program.sh /w' || status=1
+interface || status=1
+pictures || status=1
+exit $status

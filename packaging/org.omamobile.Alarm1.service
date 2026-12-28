@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.omamobile.Alarm1
+Exec=/usr/bin/omalarmd
+SystemdService=omalarmd.service

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# Started by omalarmd.service when that may not wake the phone. `omalarm status` says so.
+[Unit]
+Description=Alarms and timers (cannot wake the phone)
+Documentation=file:///usr/share/doc/omalarm/CONTRACT.md
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/omalarmd
+Restart=always
+RestartSec=1
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
+MemoryMax=128M

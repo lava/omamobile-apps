@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# Builds from this checkout, with ../omakit next to it: cd packaging && makepkg
+pkgname=omalarm
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="Alarms, timers and a stopwatch on a phone: a service, a command line and a touch app"
+arch=(aarch64 x86_64)
+url="https://github.com/omamobile/omamobile"
+license=(MIT)
+depends=(dbus gcc-libs glibc hicolor-icon-theme libpulse pipewire qt6-base qt6-declarative qt6-svg qt6-wayland 'systemd>=254' tzdata)
+makedepends=(cargo gcc make)
+optdepends=('feedbackd: vibration, and a sound when no player works')
+install=omalarm.install
+options=(!debug !lto)
+
+prepare() { cargo fetch --locked --manifest-path "$startdir/../service/Cargo.toml"; }
+build() { OMALARM_CARGO_FLAGS=--offline "$startdir/../bin/build"; }
+check() { cargo test --offline --locked --manifest-path "$startdir/../service/Cargo.toml"; }
+package() {
+  cd "$startdir/.."
+  install -Dm755 -t "$pkgdir/usr/bin" build/omalarmd build/omalarm build/omaclock
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" packaging/omalarmd.service packaging/omalarmd-nowake.service
+  install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
+  ln -s ../omalarmd.service "$pkgdir/usr/lib/systemd/user/default.target.wants/omalarmd.service"
+  install -Dm644 -t "$pkgdir/usr/share/dbus-1/services" packaging/org.omamobile.Alarm1.service packaging/org.omamobile.Clock.service
+  install -Dm644 -t "$pkgdir/usr/share/glib-2.0/schemas" packaging/50_omalarm.gschema.override
+  install -Dm644 -t "$pkgdir/usr/share/applications" packaging/org.omamobile.Clock.desktop
+  install -Dm644 -t "$pkgdir/usr/share/icons/hicolor/scalable/apps" packaging/org.omamobile.Clock.svg
+  install -Dm644 -t "$pkgdir/usr/share/doc/omalarm" docs/CLI.md docs/CONTRACT.md
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
+}

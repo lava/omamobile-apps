@@ -46,10 +46,7 @@ fn connect(post: &Post) -> zbus::Result<(Connection, MessageIterator)> {
     let bus = connection::Builder::session()?.method_timeout(Duration::from_secs(5)).serve_at(PATH, Service(post.clone()))?.build()?;
     let news = MessageIterator::from(&bus);
     let dbus = zbus::blocking::fdo::DBusProxy::new(&bus)?;
-    for member in ["ActionInvoked"] {
-        let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("org.freedesktop.Notifications")?.member(member)?.build();
-        dbus.add_match_rule(rule)?;
-    }
+    dbus.add_match_rule(zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("org.freedesktop.Notifications")?.member("ActionInvoked")?.build())?;
     bus.request_name_with_flags(SERVICE, zbus::fdo::RequestNameFlags::DoNotQueue.into())?;
     Ok((bus, news))
 }
