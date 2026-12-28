@@ -240,7 +240,7 @@ fn tint(id: &str) -> [u8; 3] {
     ]
 }
 
-/// Draw `text` as a QR code, off the middle, with its quiet zone.
+/// Draw `text` as a QR code, above the middle, with its quiet zone.
 fn hang_qr(px: &mut [u8], size: Size, text: &str) {
     let Ok(code) = qrcode::QrCode::new(text) else {
         return;
@@ -249,7 +249,7 @@ fn hang_qr(px: &mut [u8], size: Size, text: &str) {
     let (w, h) = (size.width as usize, size.height as usize);
     let module = (w.min(h) / 2 / (n + 8)).max(1);
     let side = module * (n + 8);
-    let (left, top) = ((w * 2 / 5).saturating_sub(side / 2), (h - side.min(h)) / 2);
+    let (left, top) = ((w * 3 / 5).saturating_sub(side / 2), (h - side.min(h)) / 2);
     for y in 0..side.min(h - top) {
         for x in 0..side.min(w - left) {
             let (col, row) = (x / module, y / module);

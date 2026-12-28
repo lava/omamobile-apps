@@ -24,7 +24,7 @@ finds.
   own: from the left or the right edge for back, up from the bottom for home.
   The preview fills the screen and is cut at the sides, or shows the whole
   picture (in the settings); the photo always has the whole picture.
-- A QR mode: a card says what the code in view holds, with Open for a web
+- A QR mode, which reads codes hidden in pictures too: a square shows where it looks, and a card says what the code in view holds, with Open for a web
   link, Join for a Wi-Fi network, and Copy. The card stays when the code
   leaves the picture, until you close it, another code comes or you change
   the mode. Nothing opens or joins by itself, and only http and https links

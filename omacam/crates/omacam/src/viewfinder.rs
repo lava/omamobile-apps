@@ -126,6 +126,20 @@ pub fn place(shown: (f32, f32), widget: (f32, f32), layout: Layout) -> graphene:
     graphene::Rect::new(whole.x(), y, dw, dh)
 }
 
+/// Where QR codes are looked for: a square in the middle of the room that
+/// is left.
+pub fn scan_square(widget: (f32, f32), layout: Layout) -> graphene::Rect {
+    let (w, h) = widget;
+    let room = (h - layout.top - layout.bottom).max(0.0);
+    let side = w.min(room) * 0.72;
+    graphene::Rect::new(
+        (w - side) / 2.0,
+        layout.top + (room - side) / 2.0,
+        side,
+        side,
+    )
+}
+
 /// The part of an upright frame of `frame` size that shows at `scale`:
 /// a centered rectangle (x, y, w, h) in frame pixels. Drawing clips the
 /// scaled frame to its fitted rectangle, so this is what fills it.
@@ -257,6 +271,24 @@ pub fn draw(
             );
         }
     }
+    if decor.scan {
+        let s = scan_square(size, decor.layout);
+        let (x, y, side) = (s.x(), s.y(), s.width());
+        let shade = gdk::RGBA::new(0.0, 0.0, 0.0, 0.45);
+        for r in [
+            graphene::Rect::new(0.0, 0.0, w, y),
+            graphene::Rect::new(0.0, y + side, w, h - y - side),
+            graphene::Rect::new(0.0, y, x, side),
+            graphene::Rect::new(x + side, y, w - x - side, side),
+        ] {
+            snapshot.append_color(&shade, &r);
+        }
+        snapshot.append_border(
+            &gsk::RoundedRect::from_rect(s, 0.0),
+            &[2.0; 4],
+            &[gdk::RGBA::new(1.0, 1.0, 1.0, 0.9); 4],
+        );
+    }
     if let Some((corners, color)) = &decor.outline {
         let path = gsk::PathBuilder::new();
         for (i, (u, v)) in corners.iter().enumerate() {
@@ -337,6 +369,8 @@ pub struct Decor {
     /// A luma histogram (bins, each 0..1) to draw over the top left.
     pub histogram: Option<Vec<f32>>,
     pub layout: Layout,
+    /// Show the square that is searched for QR codes.
+    pub scan: bool,
     /// A QR code's corners on the whole upright picture (0..1).
     pub outline: Option<([(f64, f64); 4], gdk::RGBA)>,
 }
@@ -505,6 +539,19 @@ impl Viewfinder {
         ))
     }
 
+    /// The corners of the scan square on the whole upright picture (0..1),
+    /// clockwise from the top left, with a little around it: a code that
+    /// fills the square is read too.
+    pub fn scan_corners(&self) -> Option<[(f64, f64); 4]> {
+        let size = (self.width() as f32, self.height() as f32);
+        let s = scan_square(size, self.decor().layout);
+        let more = s.width() * 0.08;
+        let (l, t) = (s.x() - more, s.y() - more);
+        let (r, b) = (l + s.width() + 2.0 * more, t + s.height() + 2.0 * more);
+        let point = |x: f32, y: f32| self.picture_point(x as f64, y as f64);
+        Some([point(l, t)?, point(r, t)?, point(r, b)?, point(l, b)?])
+    }
+
     /// A widget point to the whole upright picture (0..1), if on it.
     pub fn picture_point(&self, x: f64, y: f64) -> Option<(f64, f64)> {
         let tex = self.texture()?;
@@ -550,6 +597,20 @@ mod tests {
         // Too tall for the room (9:16 video): the controls cover its end.
         let r = place((9.0, 16.0), phone, layout(false));
         assert!((r.height() - 640.0).abs() < 0.01 && (r.y() - 44.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_scan_square_is_clear_of_the_controls() {
+        let layout = Layout {
+            fill: true,
+            top: 44.0,
+            bottom: 205.0,
+        };
+        let s = scan_square((360.0, 800.0), layout);
+        assert!((s.width() - 259.2).abs() < 0.01 && s.width() == s.height());
+        assert!((s.x() + s.width() / 2.0 - 180.0).abs() < 0.01);
+        assert!(s.y() > 98.0 && s.y() + s.height() < 555.0, "{s:?}");
+        assert_eq!(scan_square((360.0, 100.0), layout).width(), 0.0);
     }
 
     #[test]

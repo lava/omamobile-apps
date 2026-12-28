@@ -10,12 +10,20 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use rxing::common::{BitMatrix, DetectorRXingResult};
+use rxing::qrcode::cpp_port::{decoder, detector};
+
 /// How often the preview is searched.
 pub const SCAN_EVERY: Duration = Duration::from_millis(200);
 /// How long a code stays after it was last seen.
 pub const FORGET_AFTER: Duration = Duration::from_millis(2500);
-/// The longer side of the picture that is searched, at most.
-const SEARCH_SIDE: u32 = 1100;
+/// The side of the picture that is searched, at most.
+const SEARCH_SIDE: f64 = 560.0;
+
+/// The part of a frame that is searched: its corners in the frame (0..1),
+/// clockwise from what is the top left to the person holding the phone.
+/// Codes hidden in pictures are only found upright.
+pub type Area = [(f64, f64); 4];
 
 /// A small grayscale copy of a frame.
 pub struct Gray {
@@ -25,9 +33,9 @@ pub struct Gray {
 }
 
 impl Gray {
-    /// Shrink a 32-bit frame (blue, green, red, unused) by a whole factor.
+    /// Cut `area` out of a 32-bit frame (blue, green, red, unused).
     /// None when the sizes don't fit the data.
-    pub fn from_bgrx(px: &[u8], width: u32, height: u32, stride: u32) -> Option<Gray> {
+    pub fn cut(px: &[u8], width: u32, height: u32, stride: u32, area: &Area) -> Option<Gray> {
         let row = (width as usize).checked_mul(4)?;
         let (w, h, stride) = (width as usize, height as usize, stride as usize);
         if w == 0 || h == 0 || stride < row {
@@ -36,24 +44,36 @@ impl Gray {
         if px.len() < stride.checked_mul(h - 1)?.checked_add(row)? {
             return None;
         }
-        let f = (width.max(height).div_ceil(SEARCH_SIDE)).max(1) as usize;
-        let (gw, gh) = (w / f, h / f);
-        if gw == 0 || gh == 0 {
+        let at = |p: (f64, f64)| (p.0 * w as f64, p.1 * h as f64);
+        let (o, r, d) = (at(area[0]), at(area[1]), at(area[3]));
+        let across = (r.0 - o.0, r.1 - o.1);
+        let down = (d.0 - o.0, d.1 - o.1);
+        let (aw, ah) = (across.0.hypot(across.1), down.0.hypot(down.1));
+        // NaN fails this too.
+        if !(aw >= 16.0 && ah >= 16.0 && aw <= 1e5 && ah <= 1e5) {
             return None;
         }
+        let step = (aw.max(ah) / SEARCH_SIDE).max(1.0);
+        let (gw, gh) = ((aw / step) as usize, (ah / step) as usize);
+        // Every output pixel is the mean of n by n points.
+        let n = step.ceil() as usize;
+        let (sx, sy) = ((gw * n) as f64, (gh * n) as f64);
         let mut data = Vec::with_capacity(gw * gh);
-        let mut sums = vec![0u32; gw];
         for gy in 0..gh {
-            sums.fill(0);
-            for y in gy * f..(gy + 1) * f {
-                let line = &px[y * stride..y * stride + gw * f * 4];
-                for (sum, block) in sums.iter_mut().zip(line.chunks_exact(f * 4)) {
-                    for p in block.chunks_exact(4) {
-                        *sum += p[0] as u32 + 2 * p[1] as u32 + p[2] as u32;
+            for gx in 0..gw {
+                let mut sum = 0u32;
+                for j in 0..n {
+                    let v = ((gy * n + j) as f64 + 0.5) / sy;
+                    for i in 0..n {
+                        let u = ((gx * n + i) as f64 + 0.5) / sx;
+                        let x = (o.0 + across.0 * u + down.0 * v).max(0.0) as usize;
+                        let y = (o.1 + across.1 * u + down.1 * v).max(0.0) as usize;
+                        let p = &px[y.min(h - 1) * stride + x.min(w - 1) * 4..][..3];
+                        sum += p[0] as u32 + 2 * p[1] as u32 + p[2] as u32;
                     }
                 }
+                data.push((sum / (4 * n * n) as u32) as u8);
             }
-            data.extend(sums.iter().map(|s| (s / (4 * f * f) as u32) as u8));
         }
         Some(Gray {
             width: gw,
@@ -61,13 +81,64 @@ impl Gray {
             data,
         })
     }
+
+    /// Half the size.
+    fn half(&self) -> Gray {
+        let (w, h) = (self.width / 2, self.height / 2);
+        let mut data = Vec::with_capacity(w * h);
+        for y in 0..h {
+            let (a, b) = (
+                &self.data[2 * y * self.width..],
+                &self.data[(2 * y + 1) * self.width..],
+            );
+            data.extend((0..w).map(|x| {
+                let sum = [a[2 * x], a[2 * x + 1], b[2 * x], b[2 * x + 1]];
+                (sum.iter().map(|&v| v as u32).sum::<u32>() / 4) as u8
+            }));
+        }
+        Gray {
+            width: w,
+            height: h,
+            data,
+        }
+    }
+
+    /// What is darker than its surroundings, a square of `1/part` of the
+    /// picture.
+    fn dark(&self, part: usize) -> Option<BitMatrix> {
+        let (w, h) = (self.width, self.height);
+        let r = (w.min(h) / part / 2).max(3);
+        // sums[y][x]: all pixels above and to the left.
+        let mut sums = vec![0u64; (w + 1) * (h + 1)];
+        for y in 0..h {
+            let mut row = 0;
+            for x in 0..w {
+                row += self.data[y * w + x] as u64;
+                sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row;
+            }
+        }
+        let mut dark = BitMatrix::new(w as u32, h as u32).ok()?;
+        for y in 0..h {
+            let (t, b) = (y.saturating_sub(r), (y + r + 1).min(h));
+            for x in 0..w {
+                let (l, e) = (x.saturating_sub(r), (x + r + 1).min(w));
+                let sum = sums[b * (w + 1) + e] + sums[t * (w + 1) + l]
+                    - sums[t * (w + 1) + e]
+                    - sums[b * (w + 1) + l];
+                if (self.data[y * w + x] as u64) * (((b - t) * (e - l)) as u64) < sum {
+                    dark.set(x as u32, y as u32);
+                }
+            }
+        }
+        Some(dark)
+    }
 }
 
-/// A code in a frame.
+/// A code in a frame, or in a part of one.
 #[derive(Clone, PartialEq)]
 pub struct Found {
     pub text: String,
-    /// Its corners in the frame as the camera sent it (0..1).
+    /// Its corners in what was searched (0..1).
     pub corners: [(f64, f64); 4],
 }
 
@@ -106,6 +177,83 @@ pub fn find(gray: &Gray, inverted: bool) -> Option<Found> {
             })
         })
         .min_by(|a, b| off_center(&a.corners).total_cmp(&off_center(&b.corners)))
+}
+
+/// How codes that are drawn as pictures are looked for: at half the size
+/// or not, and the part of the picture that light and dark are told apart
+/// in. No single one finds them all; the order is by how many each adds.
+const ART: [(bool, usize); 8] = [
+    (false, 8),
+    (true, 15),
+    (true, 10),
+    (true, 8),
+    (false, 15),
+    (true, 12),
+    (false, 12),
+    (false, 10),
+];
+/// How many of them are tried on one frame.
+const ART_PER_FRAME: usize = 3;
+
+/// A code whose modules are parts of a picture. ZXing's reader is far more
+/// lenient with the three corner marks than `rqrr`.
+fn find_art(gray: &Gray, part: usize) -> Option<Found> {
+    let dark = gray.dark(part)?;
+    let (w, h) = (gray.width as f64, gray.height as f64);
+    let mut marks = detector::FindFinderPatterns(&dark, true, 1);
+    detector::GenerateFinderPatternSets(&mut marks)
+        .into_iter()
+        .find_map(|set| {
+            let code = detector::SampleQR(&dark, &set).ok()?;
+            let read = decoder::Decode(code.getBits()).ok()?;
+            let text = read.isValid().then(|| read.text())?;
+            let p: [_; 4] = code.getPoints().get(..4)?.try_into().ok()?;
+            (!text.is_empty()).then(|| Found {
+                text,
+                corners: p.map(|p| (p.x as f64 / w, p.y as f64 / h)),
+            })
+        })
+}
+
+/// Searches frame after frame, a little differently each time.
+#[derive(Default)]
+pub struct Searcher {
+    inverted: bool,
+    art: usize,
+}
+
+impl Searcher {
+    /// The code in this cut-out of a frame, with its corners in the frame.
+    pub fn search(&mut self, gray: &Gray, area: &Area) -> Option<Found> {
+        // Damaged codes come from anywhere: a bug in reading one must not
+        // take the camera down.
+        let safe = |f: &dyn Fn() -> Option<Found>| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_default()
+        };
+        let mut found = safe(&|| find(gray, self.inverted));
+        if found.is_none() {
+            // Light on dark every other time, or as long as it works.
+            self.inverted = !self.inverted;
+            let half = gray.half();
+            for _ in 0..ART_PER_FRAME {
+                let (small, part) = ART[self.art];
+                found = safe(&|| find_art(if small { &half } else { gray }, part));
+                if found.is_some() {
+                    break;
+                }
+                self.art = (self.art + 1) % ART.len();
+            }
+        }
+        let mut found = found?;
+        let [o, r, _, d] = *area;
+        found.corners = found.corners.map(|(x, y)| {
+            (
+                o.0 + (r.0 - o.0) * x + (d.0 - o.0) * y,
+                o.1 + (r.1 - o.1) * x + (d.1 - o.1) * y,
+            )
+        });
+        Some(found)
+    }
 }
 
 /// What a code asks for.
@@ -405,10 +553,20 @@ mod tests {
         }
     }
 
+    /// The middle square of the frame.
+    const MIDDLE: Area = {
+        let a = (W - H) as f64 / 2.0 / W as f64;
+        [(a, 0.0), (1.0 - a, 0.0), (1.0 - a, 1.0), (a, 1.0)]
+    };
+
+    fn cut(frame: &[u8], area: &Area) -> Gray {
+        Gray::cut(frame, W as u32, H as u32, W as u32 * 4, area).unwrap()
+    }
+
     fn photo(text: &str, p: Photo) -> Gray {
         let mut frame = vec![110u8; W * H * 4];
         paint(&mut frame, text, &p);
-        Gray::from_bgrx(&frame, W as u32, H as u32, W as u32 * 4).unwrap()
+        cut(&frame, &MIDDLE)
     }
 
     const LINK: &str = "https://example.org/menu?table=12";
@@ -468,26 +626,63 @@ mod tests {
         };
         let far = Photo {
             size: 400.0,
-            at: (0.85, 0.2),
+            at: (0.72, 0.2),
             ..Photo::default()
         };
         paint(&mut frame, "far", &far);
         paint(&mut frame, "near", &near);
-        let gray = Gray::from_bgrx(&frame, W as u32, H as u32, W as u32 * 4).unwrap();
-        let found = find(&gray, false).unwrap();
-        assert_eq!(found.text, "near");
         // The library estimates one corner, off by up to a module.
         let half = (200.0 / W as f64, 200.0 / H as f64);
-        for (x, y) in found.corners {
-            assert!(((x - 0.45).abs() - half.0).abs() < 0.02, "{x}");
-            assert!(((y - 0.5).abs() - half.1).abs() < 0.02, "{y}");
+        // The corners are the frame's, however the phone is held.
+        for turn in 0..4 {
+            let mut area = MIDDLE;
+            area.rotate_left(turn);
+            let found = Searcher::default()
+                .search(&cut(&frame, &area), &area)
+                .unwrap();
+            assert_eq!(found.text, "near");
+            for (x, y) in found.corners {
+                assert!(((x - 0.45).abs() - half.0).abs() < 0.02, "{turn}: {x}");
+                assert!(((y - 0.5).abs() - half.1).abs() < 0.02, "{turn}: {y}");
+            }
         }
+    }
+
+    /// A code made of a painting (Stable Diffusion with a ControlNet), as
+    /// the sideways sensor sees it. Upright only, and not in every frame.
+    #[test]
+    fn a_code_hidden_in_a_picture() {
+        const SIDE: usize = 384;
+        let art = include_bytes!("../testdata/art-code.gray");
+        let mut frame = vec![110u8; W * H * 4];
+        let size = 1100;
+        for y in 0..size {
+            for x in 0..size {
+                // Turned a quarter: the picture's top is at the left.
+                let (u, v) = (size - 1 - y, x);
+                let p = art[v * SIDE / size * SIDE + u * SIDE / size];
+                let (fx, fy) = (x + (W - size) / 2, y + (H - size) / 2);
+                frame[(fy * W + fx) * 4..][..3].fill(p);
+            }
+        }
+        let mut area = MIDDLE;
+        area.rotate_right(1);
+        let gray = cut(&frame, &area);
+        let mut searcher = Searcher::default();
+        let found = (0..4).find_map(|_| searcher.search(&gray, &area)).unwrap();
+        assert_eq!(found.text, "YOUR STRING");
+        let x = found.corners.iter().map(|c| c.0).sum::<f64>() / 4.0;
+        let y = found.corners.iter().map(|c| c.1).sum::<f64>() / 4.0;
+        assert!((x - 0.5).abs() < 0.1 && (y - 0.5).abs() < 0.1, "{x} {y}");
+        // Once found, found at once.
+        assert!(searcher.search(&gray, &area).is_some());
     }
 
     #[test]
     fn frames_that_make_no_sense() {
         let px = vec![0u8; 64 * 64 * 4];
-        assert!(Gray::from_bgrx(&px, 64, 64, 256).is_some());
+        let all: Area = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+        assert!(Gray::cut(&px, 64, 64, 256, &all).is_some());
         for (w, h, s) in [
             (0, 64, 256),
             (64, 0, 256),
@@ -495,11 +690,17 @@ mod tests {
             (64, 65, 256),
             (u32::MAX, u32::MAX, u32::MAX),
         ] {
-            assert!(Gray::from_bgrx(&px, w, h, s).is_none(), "{w}x{h}/{s}");
+            assert!(Gray::cut(&px, w, h, s, &all).is_none(), "{w}x{h}/{s}");
         }
-        let blank = Gray::from_bgrx(&px, 64, 64, 256).unwrap();
-        assert_eq!(find(&blank, false), None);
-        assert_eq!(find(&blank, true), None);
+        for bad in [f64::NAN, f64::INFINITY, 0.0] {
+            assert!(Gray::cut(&px, 64, 64, 256, &[(bad, bad); 4]).is_none());
+        }
+        // Past the edges is the edge.
+        let wide: Area = [(-1.0, -1.0), (2.0, -1.0), (2.0, 2.0), (-1.0, 2.0)];
+        let blank = Gray::cut(&px, 64, 64, 256, &wide).unwrap();
+        for _ in 0..4 {
+            assert_eq!(Searcher::default().search(&blank, &wide), None);
+        }
     }
 
     fn host_of(text: &str) -> Option<String> {

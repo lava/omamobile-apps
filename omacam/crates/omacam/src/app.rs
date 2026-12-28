@@ -150,6 +150,7 @@ struct ScanJob {
     width: u32,
     height: u32,
     stride: u32,
+    area: qr::Area,
 }
 
 /// The thread that searches frames. One waits at most: a slow search skips
@@ -159,20 +160,17 @@ fn start_scanner(tx: async_channel::Sender<Msg>) -> std::sync::mpsc::SyncSender<
     std::thread::Builder::new()
         .name("qr".into())
         .spawn(move || {
-            let mut inverted = false;
+            let mut searcher = qr::Searcher::default();
             while let Ok(job) = rx.recv() {
-                let gray =
-                    qr::Gray::from_bgrx(job.pixels.as_ref(), job.width, job.height, job.stride);
+                let gray = qr::Gray::cut(
+                    job.pixels.as_ref(),
+                    job.width,
+                    job.height,
+                    job.stride,
+                    &job.area,
+                );
                 drop(job.pixels);
-                // Damaged codes come from anywhere: a bug in reading one
-                // must not take the camera down.
-                let found = gray.and_then(|g| {
-                    std::panic::catch_unwind(|| qr::find(&g, inverted)).unwrap_or_default()
-                });
-                // Light on dark every other time, or as long as it works.
-                if found.is_none() {
-                    inverted = !inverted;
-                }
+                let found = gray.and_then(|g| searcher.search(&g, &job.area));
                 if tx.send_blocking(Msg::Scanned(job.camera, found)).is_err() {
                     return;
                 }
@@ -263,7 +261,7 @@ struct App {
     mode_photo: gtk::ToggleButton,
     mode_video: gtk::ToggleButton,
     mode_qr: gtk::ToggleButton,
-    /// "Point at a QR code", until there is a card.
+    /// "Put the QR code in the square", until there is a card.
     qr_hint: gtk::Label,
     mode_box: gtk::Box,
     gear: gtk::Button,
@@ -1494,16 +1492,37 @@ impl App {
         ) else {
             return;
         };
+        let Some(area) = self.scan_area(&camera) else {
+            return;
+        };
         let job = ScanJob {
             camera,
             pixels,
             width,
             height,
             stride,
+            area,
         };
         if self.scanner.try_send(job).is_ok() {
             self.last_scan.set(Some(now));
         }
+    }
+
+    /// The scan square on this camera's frames, upright for how the phone
+    /// is held.
+    fn scan_area(&self, camera: &str) -> Option<qr::Area> {
+        let t = self.controller.borrow().as_ref()?.transform(camera)?;
+        let mut area = self
+            .viewfinder
+            .scan_corners()?
+            .map(|(u, v)| omacam_core::focus::picture_to_frame(u, v, &t));
+        area.rotate_left(self.held.get().degrees() as usize / 90 % 4);
+        // The front camera's preview is a mirror; codes are not.
+        if t.mirror {
+            area.swap(0, 1);
+            area.swap(2, 3);
+        }
+        Some(area)
     }
 
     fn scanned(self: &Rc<Self>, camera: &str, found: Option<qr::Found>) {
@@ -1902,7 +1921,8 @@ impl App {
         };
         self.viewfinder.set_decor(Decor {
             aspect,
-            grid: settings.grid.lines(),
+            grid: if codes { 0 } else { settings.grid.lines() },
+            scan: codes,
             histogram,
             ring,
             layout: Layout {
