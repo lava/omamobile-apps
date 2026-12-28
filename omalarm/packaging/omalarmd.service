@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Alarms and timers
+Documentation=file:///usr/share/doc/omalarm/CONTRACT.md
+# Never give up on it: an alarm clock that stays down is worse than a busy one.
+StartLimitIntervalSec=0
+# Without the right to wake the phone, the same service without it.
+OnFailure=omalarmd-nowake.service
+Conflicts=omalarmd-nowake.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/omalarmd
+Restart=always
+RestartSec=1
+# 218: the user manager has no CAP_WAKE_ALARM to hand down.
+RestartPreventExitStatus=218
+# The one right it has beyond the user's own: timers that end the phone's sleep. The user manager
+# holds it since systemd 254 (pam_systemd), so nothing here runs as root and no file has capabilities.
+AmbientCapabilities=CAP_WAKE_ALARM
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
+# No ProtectSystem= or PrivateTmp= here: in a user unit they need a user namespace, and in one the
+# capability above no longer counts for the kernel's timers.
+MemoryMax=128M
+
+[Install]
+WantedBy=default.target

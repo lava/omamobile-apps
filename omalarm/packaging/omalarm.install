@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+post_install() {
+  echo "omalarm: alarms ring from the next login on, or now with: systemctl --user start omalarmd"
+}

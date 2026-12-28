@@ -1,0 +1,3 @@
+# Lets an alarm vibrate while the phone is set to quiet or silent. The first four are feedbackd's own.
+[org.sigxcpu.feedbackd]
+allow-important=['mobi.phosh.Stevia', 'org.sigxcpu.FbdAlertSlider', 'org.gnome.clocks', 'sm.puri.OSK0', 'org.omamobile.Clock']

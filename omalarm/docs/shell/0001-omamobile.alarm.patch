@@ -1,0 +1,367 @@
+diff --git a/packages/omamobile-shell/bin/omamobile-setup-user b/packages/omamobile-shell/bin/omamobile-setup-user
+index d9e2441..2f5e4b9 100755
+--- a/packages/omamobile-shell/bin/omamobile-setup-user
++++ b/packages/omamobile-shell/bin/omamobile-setup-user
+@@ -515,6 +515,10 @@ fi
+ if omarchy-done ensure omamobile-call-plugin; then
+   add_plugin omamobile.call
+ fi
++# Alarms (omamobile.alarm): what omalarm rings, over the lock too.
++if omarchy-done ensure omamobile-alarm-plugin; then
++  add_plugin omamobile.alarm
++fi
+ # The back gesture (omamobile.back): swipe in from a side edge for Escape.
+ if omarchy-done ensure omamobile-back-plugin; then
+   add_plugin omamobile.back
+diff --git a/packages/omamobile-shell/hypr/phone.lua b/packages/omamobile-shell/hypr/phone.lua
+index c2da602..532d963 100644
+--- a/packages/omamobile-shell/hypr/phone.lua
++++ b/packages/omamobile-shell/hypr/phone.lua
+@@ -176,6 +176,10 @@ hl.layer_rule({ match = { namespace = "^osk$" }, above_lock = 2 })
+ -- reachable while it's locked. The card offers call actions only.
+ hl.layer_rule({ match = { namespace = "^omamobile-call(-top)?$" }, above_lock = 2 })
+ 
++-- A ringing alarm (omamobile.alarm) above the lock too, taking touches (2):
++-- the card snoozes and dismisses, and offers nothing else.
++hl.layer_rule({ match = { namespace = "^omamobile-alarm$" }, above_lock = 2 })
++
+ -- The on-screen keyboard's own keys (squeekboard/keyboards/: the action row
+ -- Mic, Paste, Emoji and Hide, and the globe). squeekboard can't run a command, so
+ -- each key sends an XF86 keysym and these binds act on it. squeekboard puts
+diff --git a/packages/omamobile-shell/plugins/README.md b/packages/omamobile-shell/plugins/README.md
+index 0ab71fe..bcdc619 100644
+--- a/packages/omamobile-shell/plugins/README.md
++++ b/packages/omamobile-shell/plugins/README.md
+@@ -22,6 +22,7 @@ logical at scale 3).
+ | `omamobile.update` | `panel` (keepLoaded) | The update sheet: Omarchy's update for a phone, in place of its terminal update |
+ | `omamobile.voice` | `panel` (keepLoaded) | The voice bar, through Voxtype: hold the pill, or the keyboard's Mic key; it types, sends to an agent, or asks it |
+ | `omamobile.access` | `panel` (keepLoaded) | The permission sheet: xdg-desktop-portal's "Allow Camera to use the camera?", in place of GTK's desktop dialog |
++| `omamobile.alarm` | `panel` (keepLoaded) | A ringing alarm or timer from omalarm, full screen and over the lock: slide to snooze or dismiss |
+ | `omamobile.back` | `panel` (keepLoaded) | The back gesture: swipe in from the left or right edge for Escape; an app at its top level then asks for home (`omamobile-home`) |
+ | `omamobile.mobilenetwork` | `panel` (keepLoaded) | The Mobile network page: carrier, signal, mobile data, data roaming, the APN and (under Advanced) the attach APN, the SIM PIN lock; Setup > Mobile network or the Mobile data tile's chevron. "No modem" without the modem stack (docs/TELEPHONY-APPS-PLAN.md 7.6) |
+ | lockpad | none | Not built; see [Lock screen](#lock-screen-pin-pad) for why and what upstream needs |
+diff --git a/packages/omamobile-shell/plugins/omamobile.alarm/Alarm.qml b/packages/omamobile-shell/plugins/omamobile.alarm/Alarm.qml
+new file mode 100644
+index 0000000..177d5b2
+--- /dev/null
++++ b/packages/omamobile-shell/plugins/omamobile.alarm/Alarm.qml
+@@ -0,0 +1,86 @@
++// SPDX-License-Identifier: MIT
++import QtQuick
++import Quickshell
++import Quickshell.Io
++import Quickshell.Wayland
++import qs.Commons
++import qs.Commons as Commons
++
++// A ringing alarm in the shell: one full-screen window on the overlay layer,
++// allowed over the lock by hypr/phone.lua (above_lock 2). omalarmd rings and
++// lights the screen; `omalarm watch` reports, and its --card says that what
++// rings is shown here, so that the Clock app isn't opened as well. The card
++// snoozes and dismisses by a full slide, and offers nothing else: the lock
++// stays put. RingCard.qml and Slide.qml are Omalarm's own (app/qml).
++Item {
++  id: root
++
++  // Injected by the host.
++  property var shell: null
++  property var manifest: null
++
++  property var ringing: []
++  property double nowMs: Date.now()
++  property double startedMs: 0
++
++  function open(payloadJson) {}
++  function close() {}
++
++  // `shell call omamobile.alarm state ''`, for tests and debugging.
++  function state() { return JSON.stringify({ ringing: ringing.length, watcher: watch.running }) }
++
++  function each(verb, ids) { for (var i = 0; i < ids.length; i++) Quickshell.execDetached(["omalarm", verb, ids[i]]) }
++
++  Process {
++    id: watch
++    command: ["omalarm", "watch", "--card"]
++    running: true
++    onStarted: root.startedMs = Date.now()
++    stdout: SplitParser {
++      onRead: function(line) {
++        try {
++          var s = JSON.parse(line)
++          root.nowMs = Date.now()
++          root.ringing = (s.ringing || []).filter(function(r) { return r.state === "ringing" })
++        } catch (e) {}
++      }
++    }
++    onRunningChanged: if (!running) { root.ringing = []; restart.restart() }
++  }
++
++  // Seldom where omalarm isn't installed, soon where it was running.
++  Timer {
++    id: restart
++    interval: Date.now() - root.startedMs < 5000 || root.startedMs === 0 ? 60000 : 2000
++    onTriggered: watch.running = true
++  }
++  Timer {
++    interval: 1000
++    repeat: true
++    running: root.ringing.length > 0
++    onTriggered: root.nowMs = Date.now()
++  }
++
++  PanelWindow {
++    visible: root.ringing.length > 0
++    anchors { top: true; bottom: true; left: true; right: true }
++    exclusionMode: ExclusionMode.Ignore
++    color: "transparent"
++    WlrLayershell.namespace: "omamobile-alarm"
++    WlrLayershell.layer: WlrLayer.Overlay
++    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
++
++    RingCard {
++      anchors.fill: parent
++      ringing: root.ringing
++      now: root.nowMs
++      background: Commons.Color.background
++      foreground: Commons.Color.foreground
++      accent: Commons.Color.accent
++      inkOnAccent: Commons.Color.background
++      fontFamily: Style.font.family
++      onSnooze: function(ids) { root.each("snooze", ids) }
++      onDismiss: function(ids) { root.each("dismiss", ids) }
++    }
++  }
++}
+diff --git a/packages/omamobile-shell/plugins/omamobile.alarm/RingCard.qml b/packages/omamobile-shell/plugins/omamobile.alarm/RingCard.qml
+new file mode 100644
+index 0000000..d2caade
+--- /dev/null
++++ b/packages/omamobile-shell/plugins/omamobile.alarm/RingCard.qml
+@@ -0,0 +1,97 @@
++// SPDX-License-Identifier: MIT
++// What fills the screen while something rings. Like Slide it takes all it needs as properties, so
++// that the shell can show it over the lock screen. It snoozes and dismisses, and nothing else.
++import QtQuick
++
++Item {
++    id: card
++    property var ringing: []         // [{id, kind, label, due: {text}, snooze_minutes}]
++    property real now: Date.now()
++    property color background: "black"
++    property color foreground: "white"
++    property color accent: "white"
++    property color inkOnAccent: "black"
++    property string fontFamily: "monospace"
++    property real fontScale: 1
++    property real radius: 0
++    signal snooze(var ids)
++    signal dismiss(var ids)
++    readonly property bool wide: width > height
++    readonly property var first: ringing.length ? ringing[0] : ({ id: "", kind: "alarm", label: "", snooze_minutes: 9 })
++    function ids() { return ringing.map(r => r.id) }
++    function px(size) { return Math.round(size * fontScale) }
++    function name(r) { return r.label || (r.kind === "timer" ? qsTr("Time is up") : qsTr("Alarm")) }
++
++    Rectangle { anchors.fill: parent; color: card.background }
++    Rectangle {
++        anchors.fill: parent
++        gradient: Gradient {
++            GradientStop { position: 0; color: Qt.rgba(card.accent.r, card.accent.g, card.accent.b, .30) }
++            GradientStop { position: .6; color: Qt.rgba(card.accent.r, card.accent.g, card.accent.b, .04) }
++        }
++    }
++    MouseArea { anchors.fill: parent }
++
++    Item {
++        id: above
++        width: card.wide ? card.width / 2 : card.width
++        height: card.wide ? card.height : slides.y
++        Column {
++            anchors.centerIn: parent
++            width: parent.width - 48
++            spacing: 14
++            Text {
++                objectName: "ringTime"
++                width: parent.width; horizontalAlignment: Text.AlignHCenter
++                text: new Date(card.now).toLocaleTimeString(Qt.locale("en_GB"), "HH:mm"); textFormat: Text.PlainText
++                color: card.foreground
++                font.family: card.fontFamily; font.pixelSize: card.px(84); minimumPixelSize: 30; fontSizeMode: Text.HorizontalFit
++            }
++            Repeater {
++                model: card.ringing.slice(0, card.height < 400 ? 2 : 3)
++                Text {
++                    required property var modelData
++                    objectName: "ringLabel"
++                    width: above.width - 48; horizontalAlignment: Text.AlignHCenter
++                    text: card.name(modelData); textFormat: Text.PlainText
++                    color: card.foreground
++                    font.family: card.fontFamily; font.pixelSize: card.px(card.ringing.length > 1 ? 20 : 26); font.weight: Font.DemiBold
++                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 2; elide: Text.ElideRight
++                }
++            }
++            Text {
++                visible: card.ringing.length > 3
++                width: parent.width; horizontalAlignment: Text.AlignHCenter
++                text: qsTr("and %1 more").arg(card.ringing.length - 3); textFormat: Text.PlainText
++                color: card.foreground; opacity: .75
++                font.family: card.fontFamily; font.pixelSize: card.px(15)
++            }
++        }
++    }
++    Column {
++        id: slides
++        // Away from the sides, where the system's Back swipe begins.
++        x: card.wide ? card.width / 2 + 16 : 32
++        width: (card.wide ? card.width / 2 : card.width) - (card.wide ? 48 : 64)
++        y: card.wide ? (card.height - height) / 2 : card.height - height - Math.max(40, card.height * .09)
++        spacing: 28
++        Slide {
++            objectName: "snoozeSlide"
++            width: parent.width
++            text: qsTr("Snooze %1 min").arg(card.first.snooze_minutes)
++            fill: Qt.rgba(card.foreground.r, card.foreground.g, card.foreground.b, .14); ink: card.foreground
++            handleColor: card.foreground; handleInk: card.background
++            fontFamily: card.fontFamily; fontSize: card.px(17); radius: card.radius
++            onDone: card.snooze(card.ids())
++        }
++        Slide {
++            objectName: "dismissSlide"
++            width: parent.width
++            text: qsTr("Dismiss")
++            fill: card.accent; ink: card.inkOnAccent
++            handleColor: card.inkOnAccent; handleInk: card.accent
++            fontFamily: card.fontFamily; fontSize: card.px(17); radius: card.radius
++            onDone: card.dismiss(card.ids())
++        }
++    }
++}
+diff --git a/packages/omamobile-shell/plugins/omamobile.alarm/Slide.qml b/packages/omamobile-shell/plugins/omamobile.alarm/Slide.qml
+new file mode 100644
+index 0000000..3b95a5c
+--- /dev/null
++++ b/packages/omamobile-shell/plugins/omamobile.alarm/Slide.qml
+@@ -0,0 +1,62 @@
++// SPDX-License-Identifier: MIT
++// A handle that has to be pulled across: a pocket or a cheek does not do that. It needs nothing of
++// the app around it, as the shell's card over the lock screen uses the same file (docs/shell/).
++import QtQuick
++
++Item {
++    id: slide
++    property string text
++    property color ink: "white"
++    property color fill: "gray"
++    property color handleColor: "white"
++    property color handleInk: "black"
++    property string fontFamily: "monospace"
++    property int fontSize: 18
++    property real radius: 0
++    /// How far the handle must get, from 0 to 1.
++    property real enough: .7
++    readonly property real room: width - handle.width - 12
++    readonly property real fraction: room > 0 ? (handle.x - 6) / room : 0
++    signal done
++    implicitHeight: 76
++
++    Rectangle { anchors.fill: parent; color: slide.fill; radius: Math.min(slide.radius, height / 2) }
++    Text {
++        anchors { left: parent.left; leftMargin: handle.width + 20; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
++        horizontalAlignment: Text.AlignHCenter
++        text: slide.text; textFormat: Text.PlainText
++        color: slide.ink; opacity: Math.max(0, 1 - slide.fraction * 1.6)
++        font.family: slide.fontFamily; font.pixelSize: slide.fontSize; font.weight: Font.DemiBold
++        elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 13
++    }
++    Rectangle {
++        id: handle
++        objectName: "handle"
++        x: 6; y: 6
++        width: height; height: parent.height - 12
++        radius: Math.min(slide.radius, height / 2)
++        color: slide.handleColor
++        Text { anchors.centerIn: parent; text: "»"; textFormat: Text.PlainText; color: slide.handleInk; font.family: slide.fontFamily; font.pixelSize: 30 }
++        NumberAnimation on x { id: back; running: false; to: 6; duration: 180; easing.type: Easing.OutCubic }
++    }
++    MouseArea {
++        id: touch
++        objectName: "slideTouch"
++        property real grabbed: -1
++        anchors.fill: parent
++        preventStealing: true
++        onPressed: mouse => { if (mouse.x <= handle.width + 24) { back.stop(); grabbed = mouse.x - handle.x } }
++        onPositionChanged: mouse => { if (grabbed >= 0) handle.x = Math.max(6, Math.min(6 + slide.room, mouse.x - grabbed)) }
++        onReleased: finish(slide.fraction >= slide.enough)
++        onCanceled: finish(false)
++        function finish(far) {
++            const was = grabbed >= 0
++            grabbed = -1
++            back.restart()
++            if (was && far) slide.done()
++        }
++    }
++    Accessible.role: Accessible.Button
++    Accessible.name: text
++    Accessible.onPressAction: slide.done()
++}
+diff --git a/packages/omamobile-shell/plugins/omamobile.alarm/manifest.json b/packages/omamobile-shell/plugins/omamobile.alarm/manifest.json
+new file mode 100644
+index 0000000..9d0af5a
+--- /dev/null
++++ b/packages/omamobile-shell/plugins/omamobile.alarm/manifest.json
+@@ -0,0 +1,14 @@
++{
++  "schemaVersion": 1,
++  "id": "omamobile.alarm",
++  "name": "Alarms",
++  "version": "0.1.0",
++  "author": "Omamobile",
++  "license": "MIT",
++  "description": "A ringing alarm or timer over everything, the lock screen included, from omalarm's service.",
++  "kinds": ["panel"],
++  "keepLoaded": true,
++  "entryPoints": {
++    "panel": "Alarm.qml"
++  }
++}
+diff --git a/packages/omamobile-shell/plugins/omamobile.home/HomeModel.js b/packages/omamobile-shell/plugins/omamobile.home/HomeModel.js
+index ab3e2b1..76634b3 100644
+--- a/packages/omamobile-shell/plugins/omamobile.home/HomeModel.js
++++ b/packages/omamobile-shell/plugins/omamobile.home/HomeModel.js
+@@ -960,7 +960,7 @@ function urlLaunchArgv(url) {
+ // when a layer surface maps and unmaps (openlayer>>NAMESPACE,
+ // closelayer>>NAMESPACE); the quick-settings shade isn't here, since it
+ // covers only part of the screen.
+-var COVERING_LAYERS = ["omamobile-switcher", "omamobile-call"]
++var COVERING_LAYERS = ["omamobile-switcher", "omamobile-call", "omamobile-alarm"]
+ 
+ // The covering surfaces mapped after one Hyprland event: { namespace: count }
+ // (a surface per screen counts once each). Anything else returns `open`.
+diff --git a/packages/omamobile-shell/profile/shell.json b/packages/omamobile-shell/profile/shell.json
+index 001b269..b400ad1 100644
+--- a/packages/omamobile-shell/profile/shell.json
++++ b/packages/omamobile-shell/profile/shell.json
+@@ -45,6 +45,9 @@
+     {
+       "id": "omamobile.call"
+     },
++    {
++      "id": "omamobile.alarm"
++    },
+     {
+       "id": "omamobile.back"
+     },
+diff --git a/packages/omamobile-shell/test/all b/packages/omamobile-shell/test/all
+index 2caecba..1f3be7b 100755
+--- a/packages/omamobile-shell/test/all
++++ b/packages/omamobile-shell/test/all
+@@ -1286,6 +1286,10 @@ grep -c 'namespace = "\^omamobile-call(-top)?\$" }, above_lock = 2' hypr/phone.l
+ if grep -nE 'Dial|execDetached\(\["(sh|bash)' plugins/omamobile.call/*.qml plugins/omamobile.call/*.js | grep -v '^.*://' | grep -c . >/dev/null; then
+   fail "the call card never dials or runs a shell"
+ fi
++python3 -c 'import json; assert {"id": "omamobile.alarm"} in json.load(open("profile/shell.json"))["plugins"]' \
++  || fail "the profile turns alarms on"
++grep -c 'add_plugin omamobile.alarm' bin/omamobile-setup-user >/dev/null || fail "existing users get alarms"
++grep -c 'namespace = "\^omamobile-alarm\$" }, above_lock = 2' hypr/phone.lua >/dev/null || fail "the alarm card works over the lock"
+ if [[ -n ${OMAMOBILE_CALL_RENDER:-} ]]; then
+   bash test/call-render "$OMAMOBILE_CALL_RENDER" >/dev/null || fail "call card render"
+ fi

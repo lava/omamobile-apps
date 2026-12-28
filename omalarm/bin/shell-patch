@@ -1,0 +1,9 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Fails if the shell patch has other versions of RingCard.qml and Slide.qml than the app.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
+git -C "$out" init -q
+git -C "$out" apply --include='*/omamobile.alarm/*' "$root/docs/shell/0001-omamobile.alarm.patch"
+for f in RingCard Slide; do cmp "$root/app/qml/$f.qml" "$out/packages/omamobile-shell/plugins/omamobile.alarm/$f.qml"; done

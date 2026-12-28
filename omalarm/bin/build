@@ -1,0 +1,9 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build for this machine: build/omalarmd, build/omalarm and build/omaclock.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cargo build --release --locked ${OMALARM_CARGO_FLAGS:-} --manifest-path "$root/service/Cargo.toml"
+mkdir -p "$root/build/native"
+(cd "$root/build/native" && qmake6 "$root/omaclock.pro" && make -s -j"$(nproc)")
+install -m755 "${CARGO_TARGET_DIR:-$root/service/target}"/release/{omalarmd,omalarm} "$root/build/native/omaclock" "$root/build/"
