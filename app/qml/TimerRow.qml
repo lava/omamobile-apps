@@ -22,7 +22,7 @@ Item {
             spacing: 8
             readonly property real cell: (column.width - 16) / 3
             PushButton { objectName: "holdTimer"; width: parent.cell; primary: row.paused; text: row.paused ? qsTr("Go on") : qsTr("Hold"); onTapped: shell.ask({ op: row.paused ? "resume" : "pause", id: row.timer.id }) }
-            PushButton { objectName: "moreTimer"; width: parent.cell; text: ui.px(15) * 6 > parent.cell - 16 ? qsTr("+1 m") : qsTr("+1 min"); onTapped: shell.ask({ op: "extend", id: row.timer.id, length: "1m" }) }
+            PushButton { objectName: "moreTimer"; width: parent.cell; text: ui.px(15) * 4.2 > parent.cell - 16 ? qsTr("+1 m") : qsTr("+1 min"); onTapped: shell.ask({ op: "extend", id: row.timer.id, length: "1m" }) }
             PushButton { objectName: "endTimer"; width: parent.cell; text: qsTr("End"); onTapped: shell.ask({ op: "remove", id: row.timer.id }) }
         }
     }
