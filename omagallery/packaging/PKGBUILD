@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+# Builds from this checkout, with omakit and omafiles next to it: cd packaging && makepkg
+pkgname=omagallery
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="Photos on a phone: a touch gallery that follows the Omarchy theme"
+arch=(aarch64 x86_64)
+url="https://github.com/omamobile/omamobile"
+license=(MIT BSD-2-Clause)
+depends=(gcc-libs glibc hicolor-icon-theme qt6-base qt6-declarative qt6-svg qt6-wayland)
+makedepends=(cargo gcc make)
+optdepends=('localsend: share photos with devices nearby'
+            'qt6-imageformats: WebP and TIFF pictures'
+            'kimageformats: HEIC, AVIF and JPEG XL pictures')
+options=(!debug !lto)
+
+prepare() { cargo fetch --locked --manifest-path "$startdir/../core/Cargo.toml"; }
+build() { CARGO_TARGET_DIR="$startdir/../core/target" OMAGALLERY_CARGO_FLAGS=--offline "$startdir/../bin/build"; }
+check() { cargo test --offline --locked --manifest-path "$startdir/../core/Cargo.toml" --target-dir "$startdir/../core/target"; }
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/omagallery "$pkgdir/usr/bin/omagallery"
+  install -Dm644 packaging/org.omamobile.Gallery.desktop "$pkgdir/usr/share/applications/org.omamobile.Gallery.desktop"
+  install -Dm644 packaging/org.omamobile.Gallery.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.omamobile.Gallery.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 docs/LICENSE.kamadak-exif "$pkgdir/usr/share/licenses/$pkgname/LICENSE.kamadak-exif"
+  install -Dm644 ../omafiles/docs/LICENSE.loaf "$pkgdir/usr/share/licenses/$pkgname/LICENSE.loaf"
+}

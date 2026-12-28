@@ -1,0 +1,21 @@
+<!-- SPDX-License-Identifier: MIT -->
+<RCC>
+  <qresource prefix="/qml">
+    <file>Albums.qml</file>
+    <file>AppUi.qml</file>
+    <file>DetailsSheet.qml</file>
+    <file>FastScroll.qml</file>
+    <file>PhotoGrid.qml</file>
+    <file>Main.qml</file>
+    <file>Message.qml</file>
+    <file>OpenWithSheet.qml</file>
+    <file>Photo.qml</file>
+    <file>SelectionBar.qml</file>
+    <file>Tabs.qml</file>
+    <file>Tile.qml</file>
+    <file>TopBar.qml</file>
+    <file>Viewer.qml</file>
+    <file>icons/calendar.svg</file>
+    <file>icons/sort-handle.svg</file>
+  </qresource>
+</RCC>

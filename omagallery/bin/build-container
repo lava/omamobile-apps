@@ -1,0 +1,35 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build for a phone, and test, in an Arch Linux ARM container under emulation
+# (omakit/bin/container.sh). The phone does nothing. Leaves build/omagallery.
+#   bin/build-container              only the app
+#   bin/build-container --test       the tests of the interface and the whole as well
+#   bin/build-container --shots      the interface's screenshots as well, into build/shots
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+home_name=omagallery
+. "$root/../omakit/bin/container.sh"
+target=aarch64-unknown-linux-gnu
+nice -n 10 cargo build --release --locked --target "$target" -j "$jobs" --manifest-path "$root/core/Cargo.toml"
+cp "$root/core/target/$target/release/libomagallery_core.a" "$root/build/arm64/"
+core=OMAGALLERY_CORE=/w/libomagallery_core.a
+make_in app omagallery.pro $core
+box sh -ec 'if ldd app/omagallery | grep "not found"; then exit 1; fi'
+install -m 755 "$root/build/arm64/app/omagallery" "$root/build/omagallery"
+echo "Built $root/build/omagallery"
+what=${1:-}
+[ -n "$what" ] || exit 0
+status=0
+ui='timeout 1500 /w/qml/qml_tests -import /omakit/qml -input'
+make_in qml tests/qml/qml_tests.pro $core
+if [ "$what" = --test ]; then
+    make_in whole tests/app/app_tests.pro $core
+    run_in interface "for f in /src/tests/qml/tst_*.qml; do $ui \$f || bad=1; done; exit \${bad:-0}" || status=1
+    run_in whole 'timeout 1500 /w/whole/app_tests' || status=1
+    run_in program 'timeout 300 dbus-run-session -- bash /src/tests/app/program.sh /w/app/omagallery' || status=1
+fi
+rm -rf "$root/build/arm64/shots"
+mkdir -p "$root/build/arm64/shots" "$root/build/shots"
+run_in shots "$ui /src/tests/qml/shots.qml" || status=1
+cp "$root/build/arm64/shots/"*.png "$root/build/shots/" 2>/dev/null || true
+exit $status

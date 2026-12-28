@@ -1,0 +1,26 @@
+[package]
+name = "omagallery-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Finds the photos for Omagallery, behind a small C ABI"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+# Only reads headers. BSD-2-Clause.
+kamadak-exif = "0.6"
+# Trash, undo and "open with" are the file manager's, unchanged.
+omafiles-core = { path = "../../omafiles/core" }
+
+[profile.release]
+# Never panic = "abort": a panic has to become an error at the ABI.
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+[workspace]
