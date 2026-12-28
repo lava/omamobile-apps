@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build for a phone, and test, in an Arch Linux ARM container under emulation.
+# The phone does nothing. Leaves build/omafiles.
+#   bin/build-container           only the app
+#   bin/build-container --test    the Qt layer's, the interface's and the end-to-end tests as well
+# OMAFILES_IMAGE is an arm64 Arch image with what omakit/bin/container.sh asks for, and poppler;
+# with xdg-desktop-portal in it as well, the file dialogs are tested through that, too.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+home_name=omafiles OMAKIT_IMAGE=${OMAFILES_IMAGE:-omafiles-build:latest} OMAKIT_JOBS=${OMAFILES_JOBS:-5}
+. "${OMAKIT:-$root/../omakit}/bin/container.sh"
+target=aarch64-unknown-linux-gnu
+nice -n 10 cargo build --release --locked --target "$target" -j "$jobs" --manifest-path "$root/core/Cargo.toml"
+cp "$root/core/target/$target/release/libomafiles_core.a" "$root/build/arm64/"
+core=OMAFILES_CORE=/w/libomafiles_core.a
+make_in app omafiles.pro $core
+box sh -ec 'if ldd app/omafiles | grep "not found"; then exit 1; fi'
+install -m 755 "$root/build/arm64/app/omafiles" "$root/build/omafiles"
+echo "Built $root/build/omafiles"
+[ "${1:-}" = --test ] || exit 0
+make_in tests tests/app/app_tests.pro $core
+make_in e2e tests/app/e2e/e2e.pro $core
+make_in portal tests/app/portal/portal.pro $core
+status=0
+# The end-to-end tests ask for this proof that the home is a pretend one.
+pretend='touch $HOME/.omafiles-test-home; mkdir $HOME/pictures; export E2E_PICTURES=$HOME/pictures'
+run_in qt-layer 'timeout 900 /w/tests/app_tests' & a=$!
+run_in end-to-end "$pretend; timeout 900 /w/e2e/e2e" & b=$!
+run_in interface 'timeout 1500 sh /src/tests/qml/run.sh' & c=$!
+wait $a || status=1; wait $b || status=1; wait $c || status=1
+run_in portal "$pretend; timeout 1200 bash /src/tests/app/portal/run.sh /w/portal/portal_tests" || status=1
+run_in program "$pretend; timeout 300 dbus-run-session -- bash /src/tests/app/e2e/program.sh /w/app/omafiles" || status=1
+exit $status

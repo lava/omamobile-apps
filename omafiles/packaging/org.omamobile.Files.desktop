@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Omafiles
+GenericName=File manager
+Comment=Look after your files, made for touch
+Exec=omafiles %u
+Icon=org.omamobile.Files
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=files;folder;manager;explorer;trash;
+StartupNotify=true
+StartupWMClass=org.omamobile.Files
+SingleMainWindow=true

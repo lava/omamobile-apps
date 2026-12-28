@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Take out what bin/install-phone put in. Settings (~/.config/omafiles) stay.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+. "$root/bin/phone.sh"
+trap phone_close EXIT
+ssh -t "${ssh_options[@]}" "$phone_host" "sudo sh -c '
+set -eu
+rm -f /usr/local/share/applications/org.omamobile.Files.Picker.desktop /usr/local/share/xdg-desktop-portal/portals/omafiles.portal \
+  /usr/local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.omafiles.service \
+  /usr/local/share/dbus-1/services/org.freedesktop.FileManager1.service /usr/local/lib/systemd/user/omafiles-portal.service
+rm -f /usr/local/bin/omafiles /usr/local/share/applications/org.omamobile.Files.desktop /usr/local/share/icons/hicolor/scalable/apps/org.omamobile.Files.svg
+! command -v update-desktop-database >/dev/null || [ ! -d /usr/local/share/applications ] || update-desktop-database -q /usr/local/share/applications
+'"
+echo "Removed."

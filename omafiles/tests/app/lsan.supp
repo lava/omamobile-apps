@@ -1,0 +1,4 @@
+# Libraries that keep one-time allocations until exit.
+leak:libfontconfig
+leak:libQt6Gui
+leak:libQt6Qml

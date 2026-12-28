@@ -1,0 +1,25 @@
+[package]
+name = "omafiles-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "File work for Omafiles, behind a small C ABI"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+
+[dev-dependencies]
+libc = "0.2"
+
+[profile.release]
+# Never panic = "abort": a panic has to become an error at the ABI.
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+[workspace]

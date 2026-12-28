@@ -1,0 +1,54 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Runs ON the phone, around anything that works it hard. A phone has no fan:
+# an unguarded two-job build has driven a Pixel 6a to its 115 C hardware
+# shutdown. So: little cores only, not from a warm start, and stopped well
+# before it gets hot. When in doubt (a sensor missing), it does not run.
+#   phone-guard COMMAND...
+# Exit 75: refused or stopped by the guard. Otherwise the command's own.
+set -u
+sys=${PHONE_GUARD_SYS:-/sys}     # another tree for tests/app/guard.sh
+start_limit=50000 stop_limit=75000 longest=${PHONE_GUARD_SECONDS:-1800}
+say() { echo "phone-guard: $*" >&2; }
+
+hottest() { # millidegrees of the hottest of zones 0-2; fails if one is unreadable
+    local zone value top=-1000000
+    for zone in 0 1 2; do
+        read -r value 2>/dev/null < "$sys/class/thermal/thermal_zone$zone/temp" || return 1
+        [[ $value =~ ^-?[0-9]+$ ]] || return 1
+        ((value > top)) && top=$value
+    done
+    echo "$top"
+}
+
+read -r little 2>/dev/null < "$sys/devices/system/cpu/cpufreq/policy0/related_cpus" || little=
+[ "$little" = "0 1 2 3" ] || { say "CPUs 0-3 are not the little cores here (policy0: '${little:-unknown}'). Not started."; exit 75; }
+now=$(hottest) || { say "cannot read the temperature. Not started."; exit 75; }
+((now <= start_limit)) || { say "$((now / 1000)) C, over $((start_limit / 1000)) C. Not started; let it cool."; exit 75; }
+
+parent=$PPID
+command -v pkill > /dev/null || { say "pkill is missing. Not started."; exit 75; }
+# A session of its own is all we ever stop. The session and not only its first
+# process group, because timeout(1) moves what it runs to another group.
+setsid taskset -c 0-3 nice -n 15 "$@" < /dev/null &
+group=$!
+stop() {
+    pkill -TERM -s "$group"
+    sleep .5
+    pkill -KILL -s "$group"
+}
+trap 'stop; exit 75' HUP INT TERM
+top=$now
+while kill -0 "$group" 2>/dev/null; do
+    now=$(hottest) || { say "lost the temperature. Stopping."; stop; exit 75; }
+    ((now > top)) && top=$now
+    ((now < stop_limit)) || { say "$((now / 1000)) C. Stopping."; stop; exit 75; }
+    ((SECONDS < longest)) || { say "$longest seconds are up. Stopping."; stop; exit 75; }
+    kill -0 "$parent" 2>/dev/null || { stop; exit 75; } # the connection is gone
+    sleep .4
+done
+wait "$group"
+status=$?
+pkill -KILL -s "$group" # nothing stays behind
+say "done, at most $((top / 1000)) C"
+exit "$status"

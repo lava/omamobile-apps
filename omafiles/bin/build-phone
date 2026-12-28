@@ -1,0 +1,22 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# The development route: the Rust core is cross-built here, the Qt part is
+# compiled on the phone (which has Qt; this machine need not), and the binary
+# comes back as build/omafiles. Nothing is installed. The phone compiles one
+# file at a time on its little cores and stops if it gets warm (bin/phone-guard).
+#   bin/build-phone           OMAFILES_PHONE=user@host
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+. "$root/bin/phone.sh"
+build_core
+phone_open
+sync_sources
+sync_core
+phone_guarded "mkdir '$work/build' && cd '$work/build' &&
+       qmake6 'OMAFILES_CORE=$work/libomafiles_core.a' '$work/src/omafiles.pro' >/dev/null &&
+       make -s -j1"
+mkdir -p "$root/build"
+phone "cat '$work/build/omafiles'" > "$root/build/omafiles.new"
+chmod 755 "$root/build/omafiles.new"
+mv "$root/build/omafiles.new" "$root/build/omafiles"
+echo "Built $root/build/omafiles"

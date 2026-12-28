@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: MIT -->
+<RCC>
+  <qresource prefix="/qml">
+    <file>AppUi.qml</file>
+    <file>ConflictDialog.qml</file>
+    <file>Drawer.qml</file>
+    <file>FilePicture.qml</file>
+    <file>FileRow.qml</file>
+    <file>FileTile.qml</file>
+    <file>FileTouch.qml</file>
+    <file>FileView.qml</file>
+    <file>JobStrip.qml</file>
+    <file>Main.qml</file>
+    <file>NameDialog.qml</file>
+    <file>OpenWithSheet.qml</file>
+    <file>PasteBar.qml</file>
+    <file>PathBar.qml</file>
+    <file>PickerBar.qml</file>
+    <file>PickerFoot.qml</file>
+    <file>PickerUi.qml</file>
+    <file>PickerWindow.qml</file>
+    <file>Preview.qml</file>
+    <file>PropertiesSheet.qml</file>
+    <file>SelectionBar.qml</file>
+    <file>SortSheet.qml</file>
+    <file>TopBar.qml</file>
+  </qresource>
+</RCC>

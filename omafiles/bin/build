@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Build on the machine that will run it: the Rust core, then the Qt app into
+# build/omafiles. Needs cargo, qmake6, g++ and make, and Omakit next to this
+# checkout or at $OMAKIT (an absolute path).
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+target=${CARGO_TARGET_DIR:-"$root/core/target"}
+cargo build --release --locked ${OMAFILES_CARGO_FLAGS:-} --manifest-path "$root/core/Cargo.toml" --target-dir "$target"
+mkdir -p "$root/build"
+cd "$root/build"
+qmake6 ${OMAKIT:+"OMAKIT=$OMAKIT"} "OMAFILES_CORE=$target/release/libomafiles_core.a" "$root/omafiles.pro"
+make -j"${OMAFILES_JOBS:-2}"
