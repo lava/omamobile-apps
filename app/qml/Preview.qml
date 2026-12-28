@@ -125,39 +125,55 @@ Rectangle {
             }
         }
     }
+    // The bare contents, set into the screen like a sheet of paper.
+    Txt {
+        id: caption
+        objectName: "previewCaption"
+        anchors { left: stretch.left; leftMargin: 20; right: stretch.right; rightMargin: 20; top: stretch.top; topMargin: 14 }
+        visible: preview.form === "text" && !message.visible
+        text: qsTr("File contents, read-only"); color: ui.detail; size: 12.5; elide: Text.ElideRight
+    }
+    Rectangle {
+        id: paper
+        objectName: "paper"
+        anchors { left: stretch.left; right: stretch.right; top: caption.bottom; bottom: stretch.bottom; margins: 12; topMargin: 10 }
+        visible: caption.visible
+        color: theme.surface
+        border.color: theme.separator
+        radius: ui.radius(width, height)
+    }
     ListView {
         id: lines
         objectName: "lines"
-        anchors.fill: stretch
-        visible: preview.form === "text" && !message.visible
+        anchors { fill: paper; margins: 1 }
+        visible: caption.visible
         clip: true
-        topMargin: 12; bottomMargin: 24
+        topMargin: 14; bottomMargin: 24
         boundsBehavior: Flickable.StopAtBounds
         maximumFlickVelocity: 7000
         model: preview.info && preview.info.lines || []
         delegate: Txt {
             required property string modelData
-            x: 16; width: lines.width - 32
+            x: 14; width: lines.width - 28
             text: modelData || " "
             textFormat: Text.PlainText
             size: 14; wrapMode: Text.Wrap
         }
         footer: Txt {
-            x: 16; width: lines.width - 32
-            visible: !!(preview.info && preview.info.cut)
-            height: visible ? implicitHeight : 0
-            topPadding: 16
-            text: qsTr("Only the beginning is shown. Open it with an app to see all of it.")
+            x: 14; width: lines.width - 28
+            topPadding: text ? 16 : 0
+            text: preview.info && preview.info.cut ? qsTr("Only the beginning is shown. Open it with an app to see all of it.") : ""
             color: ui.detail; size: 12.5; wrapMode: Text.Wrap
         }
     }
     Rectangle {
         readonly property Flickable of: preview.form === "text" ? lines : pages
-        anchors { right: parent.right; rightMargin: 2 }
+        readonly property Item area: preview.form === "text" ? paper : stretch
+        anchors { right: area.right; rightMargin: 2 }
         visible: preview.form !== "image" && of.visible && of.moving && of.visibleArea.heightRatio < 1
         width: 3
-        height: Math.max(32, stretch.height * of.visibleArea.heightRatio)
-        y: stretch.y + Math.max(0, Math.min(1, of.visibleArea.yPosition / Math.max(.0001, 1 - of.visibleArea.heightRatio))) * (stretch.height - height)
+        height: Math.max(32, area.height * of.visibleArea.heightRatio)
+        y: area.y + Math.max(0, Math.min(1, of.visibleArea.yPosition / Math.max(.0001, 1 - of.visibleArea.heightRatio))) * (area.height - height)
         color: theme.accent
     }
     Timer { id: patience; interval: 250; running: true }
