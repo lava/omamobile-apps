@@ -188,7 +188,7 @@ Item {
             verify(has("previewCaption"))
             const paper = get("paper"), at = paper.mapToItem(shell, 0, 0)
             verify(at.x >= 12 && at.x + paper.width <= shell.width - 12, "set in from the edges")
-            verify(!Qt.colorEqual(paper.color, theme.background))
+            verify(!Qt.colorEqual(paper.color, stage.theme.background))
             app.previewReady({ id: "/another", lines: ["x"], cut: false }); compare(get("lines").count, 3)
             // To an app and back, without losing the preview.
             tapName("previewOpenWith"); calm(); compare(shell.overlay, "openWith")
