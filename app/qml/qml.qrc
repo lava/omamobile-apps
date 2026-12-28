@@ -24,6 +24,7 @@
     <file>Pair.qml</file>
     <file>PasteBar.qml</file>
     <file>PathBar.qml</file>
+    <file>Preview.qml</file>
     <file>Press.qml</file>
     <file>PropertiesSheet.qml</file>
     <file>PushButton.qml</file>
@@ -41,6 +42,7 @@
     <file>icons/app.svg</file>
     <file>icons/archive.svg</file>
     <file>icons/audio.svg</file>
+    <file>icons/back.svg</file>
     <file>icons/bookmark.svg</file>
     <file>icons/check.svg</file>
     <file>icons/chevron.svg</file>

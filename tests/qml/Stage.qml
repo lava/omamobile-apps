@@ -33,7 +33,7 @@ Item {
         return Object.assign({
             fileId: app.dir + "/" + encodeURIComponent(name), name: name, isDir: dir, isLink: false, broken: false,
             sizeText: dir ? "" : "2.4 MB", dateText: "today", detail: dir ? "12 items, today" : "2.4 MB, today",
-            kind: kind, iconSource: icon(kind, dir ? theme.accent : theme.foreground), thumbSource: "", hidden: false, where: "", selected: false
+            kind: kind, iconSource: icon(kind, dir ? theme.folder : theme.foreground), thumbSource: "", hidden: false, where: "", selected: false
         }, more || {})
     }
     function fill(count) {
@@ -47,6 +47,8 @@ Item {
         anchors.fill: parent
         focus: true
         iconUrl: stage.icon
+        pictureUrl: id => id.includes("broken") ? "data:image/png,nothing" : stage.icon("image", theme.accent)
+        pageUrl: (id, n) => stage.icon("pdf", theme.accent)
         onLeave: stage.leaves++
     }
 }

@@ -19,6 +19,7 @@ fn defaults() -> Value {
         "folders_first": true,
         "show_hidden": false,
         "view": "list",
+        "ask_open": true,
     })
 }
 
@@ -26,7 +27,7 @@ fn valid(key: &str, v: &Value) -> bool {
     match key {
         "sort" => ["name", "size", "date", "type"].iter().any(|s| v == s),
         "view" => ["list", "grid"].iter().any(|s| v == s),
-        "ascending" | "folders_first" | "show_hidden" => v.is_boolean(),
+        "ascending" | "folders_first" | "show_hidden" | "ask_open" => v.is_boolean(),
         _ => false,
     }
 }

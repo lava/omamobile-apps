@@ -252,10 +252,13 @@ fn for_mime(apps: &[App], files: &[String], mime: &str) -> Vec<App> {
             }
             removed.extend(values(f, "[Removed Associations]", &m));
         }
-        let declared = apps
+        let mut declared: Vec<&App> = apps
             .iter()
             .filter(|a| !removed.contains(&a.id) && a.mimes.iter().any(|d| covers(d, &m)))
-            .map(|a| a.id.clone());
+            .collect();
+        // Nobody chose these, and a phone's user hardly means a terminal.
+        declared.sort_by_key(|a| a.terminal);
+        let declared = declared.into_iter().map(|a| a.id.clone());
         for id in defaults.into_iter().chain(added).chain(declared) {
             if let Some(a) = find(apps, &id) {
                 if !out.iter().any(|o| o.id == a.id) {
@@ -505,6 +508,15 @@ fn scope() -> Option<Vec<OsString>> {
     Some(v)
 }
 
+/// Omamobile's launcher, which gives what it starts a screen of its own. A
+/// window opened without it would share ours. None where there is no such
+/// desktop.
+fn own_screen() -> Option<Vec<OsString>> {
+    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").filter(|v| !v.is_empty())?;
+    let bin = util::which(OsStr::new("omamobile-launch"))?;
+    Some(vec![bin.into_os_string(), "cmd".into(), "--".into()])
+}
+
 fn launch(app: &App, path: &Path) -> Res<()> {
     let cannot =
         |why: &str| Error::unsupported(format!("“{}” cannot be started: {why}.", app.name));
@@ -517,7 +529,8 @@ fn launch(app: &App, path: &Path) -> Res<()> {
         t.append(&mut argv);
         argv = t;
     }
-    if let Some(mut s) = scope() {
+    // The launcher makes a scope as well.
+    if let Some(mut s) = own_screen().or_else(scope) {
         s.append(&mut argv);
         argv = s;
     }
@@ -661,6 +674,10 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ids(""), ["a.desktop", "b.desktop"]);
+        let mut shells = apps.clone();
+        shells[0].terminal = true;
+        let first = &for_mime(&shells, &[], "x/y")[0];
+        assert_eq!(first.id, "b.desktop");
         assert_eq!(
             ids("[Default Applications]\nx/y=gone.desktop;b.desktop"),
             ["b.desktop", "a.desktop"]

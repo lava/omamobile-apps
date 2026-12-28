@@ -7,8 +7,11 @@ FocusScope {
     id: shell
     signal leave
     property alias iconUrl: ui.iconUrl
+    property alias pictureUrl: ui.pictureUrl
+    property alias pageUrl: ui.pageUrl
     property bool searchOpen: false
     property string overlay          // one of the keys of `overlays`, or ""
+    property var previewed: null     // the file on the preview screen: {fileId, name, kind}
     property var subject: null       // what the overlay is about: {fileId, name, isDir}
     property string revealedId
     property string awaitedId
@@ -25,6 +28,7 @@ FocusScope {
     function back() {
         if (asking) answer("cancel", false)
         else if (overlay) closeOverlay()
+        else if (previewed) closePreview()
         else if (selection.active) selection.clear()
         else if (searchShown) endSearch()
         else { view.leaveMark(); if (!app.goUp()) quit() }
@@ -43,7 +47,11 @@ FocusScope {
     function dropKeyboard() { shell.forceActiveFocus(); page.focus = true; Qt.inputMethod.hide() }
 
     // --- Files
-    function remember(entry) { known[entry.fileId] = { fileId: entry.fileId, name: entry.name, isDir: entry.isDir } }
+    function remember(entry) {
+        if (known[entry.fileId]) return
+        known[entry.fileId] = { fileId: entry.fileId, name: entry.name, isDir: entry.isDir }
+        knownChanged()
+    }
     function tapEntry(entry) {
         if (calm.running) return
         if (selection.active) { selection.toggle(entry.fileId); return }
@@ -52,11 +60,25 @@ FocusScope {
         view.leaveMark()
         dropKeyboard()
         calm.restart()
-        app.activate(entry.fileId)
+        const looks = app.prefs && app.prefs.ask_open !== false && !entry.isDir && !entry.broken
+        if (looks && ["image", "pdf", "text", "code"].includes(entry.kind)) previewed = { fileId: entry.fileId, name: entry.name, kind: entry.kind }
+        else if (looks) show("openWith", known[entry.fileId])
+        else app.activate(entry.fileId)
     }
+    function closePreview() { previewed = null; dropKeyboard(); calm.restart() }
     function showEntry(entry) { if (calm.running) return; remember(entry); show("entry", known[entry.fileId]) }
     // The one selected file, if there is just one and it has been seen.
     function single() { return selection.count === 1 ? known[selection.ids[0]] || null : null }
+
+    readonly property var chosenActions: {
+        const one = selection.count > 0 ? single() : null
+        return app.inTrash ? [] : [
+            one && !one.isDir ? { key: "open", label: qsTr("Open with"), glyph: "open-with" } : null,
+            one ? { key: "rename", label: qsTr("Rename"), glyph: "rename" } : null,
+            shell.width >= 350 || !shell.canShare ? null : { key: "share", label: qsTr("Share"), glyph: "share" }
+        ].filter(a => a)
+    }
+    readonly property bool moreForChosen: chosenActions.length > 0
 
     // Everything one can do to files, from the selection bar and the sheets.
     function act(key, ids) {
@@ -100,6 +122,12 @@ FocusScope {
         function onAskChanged() { shell.answered = false }
         function onDirChanged() {
             shell.known = {}
+            shell.previewed = null
+            // A small step sideways says which way it went.
+            const depth = (app.crumbs || []).length
+            step.from = depth < shell.depth ? -36 : depth > shell.depth ? 36 : 0
+            shell.depth = depth
+            if (step.from) arrival.restart()
             if (shell.searchOpen) { shell.searchOpen = false; topBar.halt(); shell.dropKeyboard() }
             view.arrive()
         }
@@ -116,6 +144,14 @@ FocusScope {
     Timer { id: given; interval: 3000; onTriggered: shell.awaitedId = "" }
     Timer { id: glow; interval: 1800; onTriggered: shell.revealedId = "" }
 
+    property int depth: (app.crumbs || []).length
+    Component.onCompleted: depth = (app.crumbs || []).length
+    ParallelAnimation {
+        id: arrival
+        NumberAnimation { id: step; target: slide; property: "x"; to: 0; duration: 160; easing.type: Easing.OutCubic }
+        NumberAnimation { target: view; property: "opacity"; from: .25; to: 1; duration: 160 }
+    }
+
     Rectangle { anchors.fill: parent; color: theme.background }
     Item {
         id: page
@@ -130,6 +166,7 @@ FocusScope {
             id: view
             objectName: "view"
             anchors { left: parent.left; right: parent.right; top: rule.bottom; bottom: foot.top }
+            transform: Translate { id: slide }
             bottomRoom: add.visible ? add.height + 40 : 24
         }
         Press {
@@ -155,6 +192,13 @@ FocusScope {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: foot.top; bottomMargin: 16 }
             width: Math.min(parent.width - 32, 480)
         }
+    }
+
+    Loader {
+        objectName: "previewLoader"
+        anchors.fill: parent
+        active: !!shell.previewed
+        sourceComponent: Preview { readonly property var file: shell.previewed || ({ fileId: "", name: "", kind: "text" }); fileId: file.fileId; name: file.name; kind: file.kind }
     }
 
     readonly property var overlays: ({
@@ -196,6 +240,7 @@ FocusScope {
                 { key: "sort", label: qsTr("Sort by"), glyph: "sort" },
                 prefs.view === "grid" ? { key: "list", label: qsTr("Show as list"), glyph: "list" } : { key: "grid", label: qsTr("Show as grid"), glyph: "grid" },
                 app.inTrash ? null : { key: "hidden", label: qsTr("Show hidden files"), glyph: "eye", on: !!prefs.show_hidden },
+                app.inTrash ? null : { key: "ask", label: qsTr("Look before opening a file"), glyph: "open-with", on: prefs.ask_open !== false },
                 files.count > 0 ? { key: "all", label: qsTr("Select all"), glyph: "select-all" } : null,
                 plain ? { key: "mkdir", label: qsTr("New folder"), glyph: "new-folder", line: true } : null,
                 plain ? { key: marked ? "unmark" : "mark", label: marked ? qsTr("Remove bookmark") : qsTr("Bookmark this folder"), glyph: "bookmark" } : null,
@@ -203,6 +248,7 @@ FocusScope {
             ]
             onChosen: key => {
                 if (key === "hidden") { app.setPref("show_hidden", !prefs.show_hidden); return }
+                if (key === "ask") { app.setPref("ask_open", prefs.ask_open === false); return }
                 if (key === "sort" || key === "mkdir") { shell.show(key); return }
                 if (key === "empty") { shell.confirmEmpty(); return }
                 const dir = app.dir
@@ -249,15 +295,8 @@ FocusScope {
     Component {
         id: chosen
         ActionSheet {
-            readonly property var one: shell.single()
             title: qsTr("%1 selected").arg(ui.items(selection.count))
-            actions: [
-                one && !one.isDir && !app.inTrash ? { key: "open", label: qsTr("Open with"), glyph: "open-with" } : null,
-                one && !app.inTrash ? { key: "rename", label: qsTr("Rename"), glyph: "rename" } : null,
-                app.inTrash || shell.width >= 350 || !shell.canShare ? null : { key: "share", label: qsTr("Share"), glyph: "share" },
-                { key: "properties", label: qsTr("Properties"), glyph: "info" },
-                { key: "all", label: qsTr("Select all"), glyph: "select-all" }
-            ]
+            actions: shell.chosenActions
             onChosen: key => { const ids = Array.from(selection.ids); shell.closeOverlay(); shell.act(key, ids) }
         }
     }

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "thumbprovider.h"
 #include "format.h"
+#include "preview.h"
 #include <QFile>
 #include <QImageReader>
 #include <QRunnable>
+#include <QUrlQuery>
+#include <functional>
 #include <fcntl.h>
 #include <memory>
 #include <sys/stat.h>
@@ -13,7 +16,7 @@ namespace {
 constexpr qint64 maxFileBytes = 64ll << 20;
 constexpr qint64 maxPixels = 24'000'000;        // decoded whole
 constexpr qint64 maxScalablePixels = 220'000'000; // formats that decode at reduced size
-constexpr int defaultSide = 256, maxSide = 640;
+constexpr int defaultSide = 256, pictureSide = 2400;
 std::atomic_int g_decoded = 0;
 
 class Response : public QQuickImageResponse {
@@ -34,21 +37,18 @@ public:
 class Task : public QObject, public QRunnable {
     Q_OBJECT
 public:
-    Task(QByteArray path, QSize size, std::shared_ptr<std::atomic_bool> cancelled)
-        : m_path(std::move(path)), m_size(size), m_cancelled(std::move(cancelled)) {}
-    void run() override {
-        emit done(*m_cancelled ? QImage() : ThumbProvider::load(m_path, m_size, *m_cancelled));
-    }
+    using Work = std::function<QImage(const std::atomic_bool &)>;
+    Task(Work work, std::shared_ptr<std::atomic_bool> cancelled) : m_work(std::move(work)), m_cancelled(std::move(cancelled)) {}
+    void run() override { emit done(*m_cancelled ? QImage() : m_work(*m_cancelled)); }
 signals:
     void done(const QImage &image);
 private:
-    QByteArray m_path;
-    QSize m_size;
+    Work m_work;
     std::shared_ptr<std::atomic_bool> m_cancelled;
 };
 }
 
-ThumbProvider::ThumbProvider() {
+ThumbProvider::ThumbProvider(What what) : m_what(what) {
     m_pool.setMaxThreadCount(2);
     m_pool.setThreadPriority(QThread::LowPriority);
 }
@@ -67,7 +67,14 @@ QByteArray ThumbProvider::pathOf(const QString &id) {
 
 QQuickImageResponse *ThumbProvider::requestImageResponse(const QString &id, const QSize &requested) {
     auto *response = new Response;
-    auto *task = new Task(pathOf(id), requested, response->cancelled);
+    Task::Work work;
+    if (m_what == Page) {
+        const int number = QUrlQuery(id.mid(id.indexOf('?') + 1)).queryItemValue(QStringLiteral("n")).toInt();
+        work = [path = pathOf(id), number, width = requested.width()](const auto &cancelled) { return Preview::page(path, number, width, cancelled); };
+    } else {
+        work = [path = pathOf(id), requested, side = m_what == Thumb ? 640 : pictureSide](const auto &cancelled) { return load(path, requested, cancelled, side); };
+    }
+    auto *task = new Task(std::move(work), response->cancelled);
     QObject::connect(task, &Task::done, response, [response](const QImage &image) {
         response->image = image;
         emit response->finished();
@@ -77,7 +84,7 @@ QQuickImageResponse *ThumbProvider::requestImageResponse(const QString &id, cons
     return response;
 }
 
-QImage ThumbProvider::load(const QByteArray &path, const QSize &requested, const std::atomic_bool &cancelled) {
+QImage ThumbProvider::load(const QByteArray &path, const QSize &requested, const std::atomic_bool &cancelled, int maxSide) {
     if (!path.startsWith('/') || path.contains('\0')) return {};
     // O_NONBLOCK: a pipe or device with a picture's name must not hang us.
     const int fd = ::open(path.constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);

@@ -5,7 +5,7 @@
 #   bin/build-container           only the app
 #   bin/build-container --test    the Qt layer's, the interface's and the end-to-end tests as well
 # OMAFILES_IMAGE is an arm64 Arch image with gcc, make and qt6-base,
-# -declarative, -svg and -wayland no newer than the phone's.
+# -declarative, -svg and -wayland and poppler, no newer than the phone's.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 image=${OMAFILES_IMAGE:-omafiles-build:latest} jobs=${OMAFILES_JOBS:-5}

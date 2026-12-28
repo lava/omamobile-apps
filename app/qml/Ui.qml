@@ -14,6 +14,8 @@ QtObject {
     readonly property color detail: Qt.tint(theme.background, Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, .72))
     // Tests replace this: a QML test cannot register an image provider.
     property var iconUrl: (name, color) => "image://icon/" + name + "?color=" + encodeURIComponent(hex(color))
+    property var pictureUrl: id => "image://picture/" + id
+    property var pageUrl: (id, n) => "image://page/" + id + "?n=" + n
 
     function px(size) { return Math.max(1, Math.round(size * theme.fontScale)) }
     function radius(w, h) { return Math.min(Math.max(0, theme.radius), w / 2, h / 2) }

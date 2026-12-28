@@ -2,6 +2,7 @@
 #include "appcontroller.h"
 #include "format.h"
 #include "iconprovider.h"
+#include "preview.h"
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -233,7 +234,7 @@ void AppController::setPref(const QString &name, const QVariant &value) {
     }
     m_prefs = wanted;
     emit prefsChanged();
-    if (name == QLatin1String("view") || m_dir.isEmpty()) return;
+    if (name == QLatin1String("view") || name == QLatin1String("ask_open") || m_dir.isEmpty()) return;
     const bool filling = m_list && m_fill == Fill::Fresh;
     if (filling) m_files->reset({});
     startListing(filling ? Fill::Fresh : Fill::Update);
@@ -280,6 +281,16 @@ void AppController::activate(const QString &id) {
 void AppController::openWith(const QString &id, const QString &appId, bool remember) {
     const auto reply = Core::call({{"op", "open"}, {"id", id}, {"app", appId}, {"remember", remember}});
     if (const auto problem = errorOf(reply); !problem.isEmpty()) emit toast(problem, false);
+}
+
+AppController::~AppController() { m_previews.waitForDone(); }
+
+void AppController::preview(const QString &id, const QString &form) {
+    m_previews.start([this, id, form] {
+        auto info = Preview::read(PathId::toPath(id), form);
+        info["id"] = id;
+        QMetaObject::invokeMethod(this, [this, info] { emit previewReady(info); }, Qt::QueuedConnection);
+    });
 }
 
 QVariantMap AppController::appsFor(const QString &id) {

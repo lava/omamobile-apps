@@ -33,6 +33,6 @@ Rectangle {
             text: app.inTrash ? qsTr("Delete for ever") : qsTr("Delete")
             onTapped: shell.act(app.inTrash ? "forever" : "trash", selection.ids)
         }
-        IconButton { objectName: "selMore"; glyph: "more"; text: qsTr("More"); onTapped: shell.show("chosen") }
+        IconButton { visible: shell.moreForChosen; objectName: "selMore"; glyph: "more"; text: qsTr("More"); onTapped: shell.show("chosen") }
     }
 }

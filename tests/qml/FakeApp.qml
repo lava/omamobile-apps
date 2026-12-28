@@ -23,7 +23,7 @@ QtObject {
     property bool inTrash: false
     property bool searching: false
     property bool canGoUp: true
-    property var prefs: ({ sort: "name", ascending: true, folders_first: true, show_hidden: false, view: "list" })
+    property var prefs: ({ sort: "name", ascending: true, folders_first: true, show_hidden: false, view: "list", ask_open: false })
     property var clipboard: null
     property var job: null
     property var ask: null
@@ -31,6 +31,8 @@ QtObject {
     signal chooseApp(string id)
     signal revealed(string id)
     signal propertiesChanged(var info)
+    signal previewReady(var info)
+    property var previewAnswer: ({ lines: ["first", "", "third"], cut: false })
 
     property var calls: []
     property bool atTop: false
@@ -46,6 +48,7 @@ QtObject {
     function search(text) { log("search", text); searching = text !== "" }
     function setPref(name, value) { log("setPref", name, value); const p = Object.assign({}, prefs); p[name] = value; prefs = p }
     function activate(id) { log("activate", id) }
+    function preview(id, form) { log("preview", id, form); const info = Object.assign({ id: id }, previewAnswer); Qt.callLater(() => previewReady(info)) }
     function openWith(id, app, remember) { log("openWith", id, app, remember) }
     function appsFor(id) { return appAnswer }
     function copy(ids) { log("copy", ids); clipboard = { count: ids.length, move: false } }

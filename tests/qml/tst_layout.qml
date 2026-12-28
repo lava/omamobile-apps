@@ -7,7 +7,8 @@ Item {
         id: test
         name: "Layout"
         readonly property var states: ["list", "grid", "selection", "search", "bars", "error", "empty", "trash", "trashSelection",
-            "drawer", "menu", "create", "entry", "chosen", "sort", "openWith", "properties", "rename", "confirm", "ask"]
+            "drawer", "menu", "create", "entry", "chosen", "sort", "openWith", "properties", "rename", "confirm", "ask",
+            "previewText", "previewPdf", "previewImage", "previewFailed"]
         function init() { setup(24) }
         function put(state) {
             const longName = "A very long file name that goes on and on, holiday in Norway 2026 (final version).tar.gz"
@@ -36,6 +37,10 @@ Item {
             case "confirm": shell.act("forever", [subject.fileId]); break
             case "ask": app.ask = { name: longName, src: { size: 0, modified: 1790000000, is_dir: true }, dst: { size: 0, modified: 1780000000, is_dir: true } }; break
             case "list": break
+            case "previewText": app.previewAnswer = { lines: [longName.repeat(5), "", "\tx"], cut: true }; shell.previewed = { fileId: "/x", name: longName, kind: "text" }; break
+            case "previewPdf": app.previewAnswer = { pages: 3, ratio: 1.4 }; shell.previewed = { fileId: "/x", name: longName, kind: "pdf" }; break
+            case "previewImage": shell.previewed = { fileId: "/x", name: longName, kind: "image" }; break
+            case "previewFailed": app.previewAnswer = { error: "This PDF cannot be shown here. It may be damaged or need a password." }; shell.previewed = { fileId: "/x", name: longName, kind: "pdf" }; break
             default: shell.show(state)
             }
             still()

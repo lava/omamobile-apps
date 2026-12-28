@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT
 #include "format.h"
 #include "iconprovider.h"
+#include "preview.h"
 #include "tests.h"
 #include "thumbprovider.h"
 #include <QElapsedTimer>
 #include <QImage>
 #include <QBuffer>
 #include <QImageReader>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -53,6 +57,61 @@ private slots:
         put("strip.png", encoded(halves(6000, 10), "png"));
         QVERIFY(ThumbProvider::load(at("strip.png"), {100, 100}, m_no).width() <= 300);
         QCOMPARE(ThumbProvider::load(at("a.jpg"), {}, m_no).height(), 256);
+    }
+    void largePictures() {
+        put("large.jpg", encoded(halves(4000, 3000), "jpg"));
+        QCOMPARE(ThumbProvider::load(at("large.jpg"), {1080, 2100}, m_no).height(), 640);
+        QCOMPARE(ThumbProvider::load(at("large.jpg"), {1080, 2100}, m_no, 2400).height(), 2100);
+    }
+    void previewText() {
+        put("t", "one\r\n\nthr\xc3\xa4\n");
+        QCOMPARE(Preview::read(at("t"), "text")["lines"].toStringList(), QStringList({"one", "", QString::fromUtf8("thr\xc3\xa4")}));
+        QCOMPARE(Preview::read(at("t"), "text")["cut"].toBool(), false);
+        put("empty", "");
+        QCOMPARE(Preview::read(at("empty"), "text")["lines"].toStringList(), QStringList({""}));
+        put("latin", "caf\xe9");
+        QCOMPARE(Preview::read(at("latin"), "text")["lines"].toStringList(), QStringList({QString::fromLatin1("caf\xe9")}));
+        put("binary", QByteArray("\x7f" "ELF\0\0", 6));
+        QVERIFY(Preview::read(at("binary"), "text").contains("error"));
+        // Cut in the middle of a character, and one line without an end.
+        put("long", "x" + QByteArray("\xc3\xa4").repeated(200000));
+        const auto info = Preview::read(at("long"), "text");
+        QVERIFY(info["cut"].toBool());
+        const auto lines = info["lines"].toStringList();
+        QVERIFY(!lines.join("").contains(QChar::ReplacementCharacter) && !lines.join("").contains(QChar(0xC3)));
+        for (const auto &line : lines) QVERIFY(line.size() <= 2000);
+        QVERIFY(Preview::read(at("missing"), "text").contains("error"));
+        QCOMPARE(::mkfifo(at("pipe").constData(), 0600), 0);
+        QVERIFY(Preview::read(at("pipe"), "text").contains("error"));
+    }
+    void previewPdf() {
+        const QByteArray name = "a $(b) \xff \xc3\xa4.pdf"; // any bytes will do
+        QByteArray raw;
+        QBuffer buffer(&raw);
+        buffer.open(QIODevice::WriteOnly);
+        {
+            QPdfWriter writer(&buffer);
+            writer.setPageSize(QPageSize(QSizeF(100, 200), QPageSize::Point));
+            writer.setPageMargins({});
+            QPainter painter(&writer);
+            painter.fillRect(painter.window(), Qt::red);
+            writer.newPage();
+            painter.fillRect(painter.window(), Qt::blue);
+        }
+        put(name, raw);
+        const auto info = Preview::read(at(name), "pdf");
+        QVERIFY2(!info.contains("error"), qPrintable(info["error"].toString()));
+        QCOMPARE(info["pages"].toInt(), 2);
+        QCOMPARE(qRound(info["ratio"].toDouble() * 10), 20);
+        const auto second = Preview::page(at(name), 2, 300, m_no);
+        QCOMPARE(second.size(), QSize(300, 600));
+        QCOMPARE(second.pixelColor(150, 300), QColor(Qt::blue));
+        QVERIFY(Preview::page(at(name), 3, 300, m_no).isNull());
+        put("bad.pdf", "%PDF-1.7 rubbish");
+        QVERIFY(Preview::read(at("bad.pdf"), "pdf").contains("error"));
+        QVERIFY(Preview::page(at("bad.pdf"), 1, 300, m_no).isNull());
+        const std::atomic_bool yes = true;
+        QVERIFY(Preview::page(at(name), 1, 2400, yes).isNull()); // given up at once
     }
     void exifOrientation() {
         auto jpeg = encoded(halves(400, 200), "jpg");

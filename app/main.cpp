@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
         Selection selection(&files);
         AppController app(&core, &files, &selection);
         application.setFont(QFont(theme.fontFamily()));
-        const auto recolor = [&] { files.setIconColors(theme.accent(), theme.foreground()); };
+        const auto recolor = [&] { files.setIconColors(theme.folder(), theme.foreground()); };
         QObject::connect(&theme, &Theme::changed, &files, recolor);
         recolor();
         QObject::connect(&application, &QGuiApplication::applicationStateChanged, &app, [&](Qt::ApplicationState state) {
@@ -81,6 +81,8 @@ int main(int argc, char **argv) {
             engine.addImageProvider(QStringLiteral("icon"), new IconProvider);
             engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider);
             engine.addImageProvider(QStringLiteral("thumb"), new ThumbProvider);
+            engine.addImageProvider(QStringLiteral("picture"), new ThumbProvider(ThumbProvider::Picture));
+            engine.addImageProvider(QStringLiteral("page"), new ThumbProvider(ThumbProvider::Page));
             auto *context = engine.rootContext();
             context->setContextProperty(QStringLiteral("app"), &app);
             context->setContextProperty(QStringLiteral("files"), &files);

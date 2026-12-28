@@ -58,7 +58,13 @@ Theme::Colors Theme::colorsFrom(const QByteArray &toml) {
     Colors c;
     c.background = pick({"background"}, light ? QColor("#f5f5f5") : QColor("#101315"));
     c.foreground = pick({"foreground"}, light ? QColor("#24282b") : QColor("#cacccc"));
-    c.accent = pick({"accent", "blue"}, c.foreground);
+    // Purple for what can be touched and yellow for folders, in the shades of
+    // the theme. Where one of them can't be told from the background, and
+    // where a theme has none, its accent does.
+    const auto main = pick({"accent", "blue"}, c.foreground);
+    const auto visible = [&](const QColor &wanted, qreal enough) { return contrast(wanted, c.background) >= enough ? wanted : main; };
+    c.accent = visible(pick({"magenta", "color5"}, main), 3);
+    c.folder = visible(pick({"yellow", "color3"}, main), 2.2);
     c.muted = pick({"muted", "color8"}, mix(c.foreground, c.background, .64));
     c.error = pick({"red", "color1"}, light ? QColor("#a83232") : QColor("#e06c75"));
     c.surface = pick({"lighter_background"}, mix(c.foreground, c.background, .06));

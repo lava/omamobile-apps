@@ -34,6 +34,15 @@ private slots:
             QVERIFY2(Theme::contrast(c.onAccent, c.accent) >= 4.5, accent);
         }
     }
+    void purpleAndYellow() {
+        const auto tokyo = colors("#1a1b26") + "yellow = \"#e0af68\"\nmagenta = \"#ad8ee6\"\n";
+        QCOMPARE(Theme::colorsFrom(tokyo).accent, QColor("#ad8ee6"));
+        QCOMPARE(Theme::colorsFrom(tokyo).folder, QColor("#e0af68"));
+        // Older themes number their colours; some have none; some would be invisible.
+        QCOMPARE(Theme::colorsFrom(colors("#1a1b26") + "color5 = \"#ad8ee6\"\n").accent, QColor("#ad8ee6"));
+        QCOMPARE(Theme::colorsFrom(colors("#1a1b26")).accent, QColor("#7aa2f7"));
+        QCOMPARE(Theme::colorsFrom(colors("#1a1b26") + "yellow = \"#201f2a\"\n").folder, QColor("#7aa2f7"));
+    }
     void fontScale() {
         QCOMPARE(Theme::fontScaleFrom("[bar]\nbase-size = 40\n[font]\n# x\nbase-size = 15 # big\n"), 1.25);
         QCOMPARE(Theme::fontScaleFrom("[font]\nbase-size = 9999\n"), 1.0);

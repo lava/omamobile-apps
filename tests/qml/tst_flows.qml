@@ -159,8 +159,72 @@ Item {
             lift(hold(row(1))); wait(20); tapName("selMore"); calm(); choose("rename")
             compare(get("nameField").text, files.get(1).name)
             goBack(); compare(selection.count, 1); calm()
-            tap(row(2), 60, 30); tapName("selMore"); calm()
-            verify(!has("action-rename"), "not for two")
+            tapName("selMore"); calm(); verify(!has("action-properties")); verify(!has("action-all")); goBack(); calm()
+            tap(row(2), 60, 30); compare(selection.count, 2)
+            verify(!has("selMore"), "nothing more to offer for two")
+        }
+
+        // --- Looking before opening
+        function look(i, kind) {
+            app.setPref("ask_open", true)
+            files.setProperty(i, "kind", kind)
+            tap(row(i)); calm()
+        }
+        function test_tap_asks_which_app() {
+            look(6, "archive")
+            compare(shell.overlay, "openWith"); compare(app.count("activate"), 0); compare(app.count("openWith"), 0)
+            goBack(); compare(shell.overlay, ""); compare(app.count("openWith"), 0); compare(app.count("goUp"), 0); calm()
+            tap(row(6)); calm(); tap(all("app")[0])
+            compare(app.last("openWith"), ["openWith", files.get(6).fileId, "org.gnome.TextEditor", false])
+        }
+        function test_folders_still_open_at_once() { look(1, "folder"); compare(app.last("activate")[1], files.get(1).fileId); compare(shell.overlay, "") }
+        function test_broken_links_say_so() {
+            files.setProperty(6, "broken", true); look(6, "text")
+            compare(app.count("activate"), 1); verify(!has("previewBack"))
+        }
+        function test_text_preview() {
+            look(6, "code"); compare(app.last("preview"), ["preview", files.get(6).fileId, "text"])
+            tryCompare(get("lines"), "count", 3); compare(get("previewName").text, files.get(6).name)
+            app.previewReady({ id: "/another", lines: ["x"], cut: false }); compare(get("lines").count, 3)
+            // To an app and back, without losing the preview.
+            tapName("previewOpenWith"); calm(); compare(shell.overlay, "openWith")
+            goBack(); compare(shell.overlay, ""); verify(has("previewBack")); calm()
+            goBack(); verify(!has("previewBack")); compare(app.count("goUp"), 0); compare(app.count("openWith"), 0)
+        }
+        function test_preview_button_goes_back() { look(6, "text"); tapName("previewBack"); verify(!has("previewBack")); compare(stage.leaves, 0) }
+        function test_pdf_preview() {
+            app.previewAnswer = { pages: 40, ratio: 1.5 }
+            look(6, "pdf"); compare(app.last("preview")[2], "pdf")
+            const pages = get("pages"); tryCompare(pages, "count", 40)
+            compare(pages.contentWidth, 360)
+            // Larger around the finger, never beyond the edges, and small again.
+            shell.previewed && preview().zoomTo(2, 180, 300); compare(pages.contentWidth, 720)
+            verify(pages.contentX > 0 && pages.contentX <= 360)
+            preview().zoomTo(100, 0, 0); compare(preview().zoom, 4)
+            preview().zoomTo(.1, 0, 0); compare(preview().zoom, 1); compare(pages.contentX, 0)
+        }
+        function preview() { return get("previewLoader").item }
+        function test_image_preview() {
+            look(6, "image"); compare(app.count("preview"), 0)
+            tryCompare(get("previewImage"), "status", Image.Ready); verify(!has("previewMessage"))
+            const at = [180, 300]; tap(get("photo"), ...at); tap(get("photo"), ...at)
+            tryVerify(() => preview().zoom > 2, 1000, "a double tap makes it larger")
+        }
+        function test_unreadable_offers_an_app() {
+            app.previewAnswer = { error: "It may be damaged." }
+            look(6, "pdf"); tryVerify(() => has("previewMessage")); calm(); tapName("previewElsewhere"); compare(shell.overlay, "openWith")
+        }
+        function test_setting() {
+            app.setPref("ask_open", true)
+            tapName("overflowButton"); calm(); choose("ask"); compare(app.prefs.ask_open, false); goBack(); calm()
+            tap(row(6)); compare(app.last("activate")[1], files.get(6).fileId)
+        }
+        function test_going_up_and_down_moves_the_view() {
+            app.crumbs = app.crumbs.concat([{ id: "/home/u/a", label: "a" }]); app.dir = "/home/u/a"
+            const seen = () => get("view").mapToItem(shell, 0, 0).x
+            tryVerify(() => seen() > 0, 500); tryVerify(() => seen() === 0, 1000)
+            app.crumbs = app.crumbs.slice(0, 1); app.dir = "/home/u"
+            tryVerify(() => seen() < 0, 500); tryVerify(() => seen() === 0 && get("view").opacity === 1, 1000)
         }
 
         // --- The rest of the bars and sheets

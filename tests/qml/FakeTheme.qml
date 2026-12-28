@@ -5,7 +5,8 @@ QtObject {
     property bool light: false
     readonly property color background: light ? "#eff1f5" : "#1a1b26"
     readonly property color foreground: light ? "#4c4f69" : "#a9b1d6"
-    readonly property color accent: light ? "#1e66f5" : "#7aa2f7"
+    readonly property color accent: light ? "#8839ef" : "#ad8ee6"
+    readonly property color folder: light ? "#df8e1d" : "#e0af68"
     readonly property color muted: light ? "#9ca0b0" : "#414868"
     readonly property color error: light ? "#d20f39" : "#f7768e"
     readonly property color surface: Qt.rgba(foreground.r, foreground.g, foreground.b, .06)

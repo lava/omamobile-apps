@@ -42,7 +42,7 @@ unsupported io`. message is one plain English sentence for the user.
 | `bookmark_add` / `bookmark_remove` | id | `{}` (GTK bookmarks file) |
 | `apps` | id | `{mime,default:appid|null,apps:[{id,name,icon}]}` best first |
 | `open` | id, app? , remember? | launches with the app or the default; `{}`. No handler: error `unsupported` |
-| `prefs_get` / `prefs_set` | prefs? | `{prefs:{sort:"name|size|date|type",ascending,folders_first,show_hidden,view:"list|grid"}}`, in `$XDG_CONFIG_HOME/omafiles/prefs.json`, written atomically |
+| `prefs_get` / `prefs_set` | prefs? | `{prefs:{sort:"name|size|date|type",ascending,folders_first,show_hidden,view:"list|grid",ask_open}}`, in `$XDG_CONFIG_HOME/omafiles/prefs.json`, written atomically |
 | `undo_info` | | `{available,label}` for the last undoable operation in this process |
 
 ### omf_start jobs
@@ -104,6 +104,8 @@ Context properties; every id is an opaque string.
   `var prefs`, `var clipboard` ({count, move} or null), `var job` (null or
   {op,label,fraction (-1 unknown),name,cancellable}), `var ask` (null or the ask event)
 - `open(dirId)`, `goUp() -> bool`, `reload()`, `search(text)` ("" ends it), `setPref(name, value)`
+- `preview(id, "text"|"pdf")`, answered by `previewReady({id, lines, cut} | {id, pages, ratio} | {id, error})`; pictures are
+  `image://picture/<id>` and pages `image://page/<id>?n=1`
 - `activate(id)` (folder: open; file: default app, or emits chooseApp), `openWith(id, appId, remember)`,
   `appsFor(id) -> var`
 - `copy(ids)`, `cut(ids)`, `clearClipboard()`, `paste()`
@@ -134,7 +136,8 @@ Images: `image://icon/<name>?color=<#rrggbb>` tinted app icons,
 
 1. A swipe only ever scrolls. It never selects, drags or highlights. Press
    feedback appears after a short delay and goes as soon as a scroll starts.
-2. One tap opens. There is no double click anywhere.
+2. One tap opens. There is no double click for that anywhere. With `ask_open`, the default, a file is looked at first:
+   pictures, PDFs and text on the preview screen, anything else as "Open with", and Back leaves either untouched.
 3. Long press selects and starts selection mode; then taps toggle. Never on a swipe.
 4. Every touch target is at least 48x48 logical px; list rows 64 or more.
 5. Works from 320 px wide, upright and on its side; no horizontal overflow at font scale 1.3.

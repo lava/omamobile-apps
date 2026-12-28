@@ -17,7 +17,7 @@ class Theme : public QObject {
 public: QColor name() const { return m_colors.name; }
     THEME_COLOR(background) THEME_COLOR(foreground) THEME_COLOR(accent) THEME_COLOR(muted)
     THEME_COLOR(error) THEME_COLOR(surface) THEME_COLOR(raised) THEME_COLOR(separator)
-    THEME_COLOR(scrim) THEME_COLOR(selection) THEME_COLOR(pressed) THEME_COLOR(onAccent)
+    THEME_COLOR(scrim) THEME_COLOR(selection) THEME_COLOR(pressed) THEME_COLOR(onAccent) THEME_COLOR(folder)
 #undef THEME_COLOR
     Q_PROPERTY(QString fontFamily READ fontFamily CONSTANT)
     Q_PROPERTY(qreal fontScale READ fontScale NOTIFY changed)
@@ -25,7 +25,7 @@ public: QColor name() const { return m_colors.name; }
 public:
     struct Colors {
         QColor background, foreground, accent, muted, error, surface, raised, separator, scrim, selection,
-            pressed, onAccent;
+            pressed, onAccent, folder;
         bool operator==(const Colors &) const = default;
     };
     explicit Theme(QObject *parent = nullptr);

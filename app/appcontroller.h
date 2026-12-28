@@ -3,6 +3,7 @@
 #include "core.h"
 #include "filesmodel.h"
 #include "selection.h"
+#include <QThreadPool>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -30,6 +31,7 @@ class AppController : public QObject {
     Q_PROPERTY(bool canShare READ canShare NOTIFY canShareChanged)
 public:
     AppController(Core *core, FilesModel *files, Selection *selection, QObject *parent = nullptr);
+    ~AppController() override;
 
     QString dir() const { return m_dir; }
     QString title() const { return m_title; }
@@ -57,6 +59,9 @@ public:
     Q_INVOKABLE void activate(const QString &id);
     Q_INVOKABLE void openWith(const QString &id, const QString &appId, bool remember);
     Q_INVOKABLE QVariantMap appsFor(const QString &id);
+    // Reads for the preview screen, `form` being "text" or "pdf". Answers with
+    // one previewReady, which has the id and what Preview::read says.
+    Q_INVOKABLE void preview(const QString &id, const QString &form);
     Q_INVOKABLE void copy(const QStringList &ids) { setClipboard(ids, false); }
     Q_INVOKABLE void cut(const QStringList &ids) { setClipboard(ids, true); }
     Q_INVOKABLE void clearClipboard();
@@ -103,6 +108,7 @@ signals:
     void chooseApp(const QString &id);
     void revealed(const QString &id);
     void propertiesChanged(const QVariantMap &info);
+    void previewReady(const QVariantMap &info);
 
 private:
     enum class Fill { Fresh, Update }; // rows as they come, or a diff at the end
@@ -145,4 +151,5 @@ private:
     QVariant m_ask;
     Finished m_finished;
     QStringList m_shareCommand;
+    QThreadPool m_previews;
 };
