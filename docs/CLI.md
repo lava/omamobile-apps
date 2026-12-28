@@ -93,7 +93,7 @@ A moment is always all of `at` (RFC 3339 with the offset), `unix_ms`, `text` (fo
 | alarm `skipped` | The moment `skip-next` left out, or `null` |
 | alarm `note` | A sentence if the next time is odd, as when the clocks change, or `null` |
 | timer `state` | `running`, `paused`; with `length_ms`, `remaining_ms` and `next` |
-| `ringing[]` | `id`, `kind` (`alarm`, `timer`), `label`, `due`, `state` (`ringing`, `snoozed`), `until` for a snooze |
+| `ringing[]` | `id`, `kind` (`alarm`, `timer`), `label`, `due`, `state` (`ringing`, `snoozed`), `until` (when a snooze ends, or when the ringing gives up) |
 | `missed[]` | `id`, `kind`, `label`, `due`, `times`, `reason`: `not_answered` (it rang) or `too_late` (the phone was off or asleep, or its clock was changed) |
 
 `status --json` and each line of `watch` hold all of it: `version`, `now`, `zone`, `alarms`, `timers`,
