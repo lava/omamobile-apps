@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "omalarm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Alarm clock service and command line for a phone"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "omalarmd"
+path = "src/bin/omalarmd.rs"
+
+[[bin]]
+name = "omalarm"
+path = "src/bin/omalarm.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+rustix = { version = "1", features = ["event", "fs", "pipe", "process", "thread", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+signal-hook = { version = "0.3", default-features = false }
+zbus = { version = "5" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+
+# The time tests go through years of minutes.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2
