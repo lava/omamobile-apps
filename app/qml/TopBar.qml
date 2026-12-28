@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Menu, title, search, overflow. While searching, the text field takes the title's place.
 import QtQuick
+import Omakit
 
 Item {
     id: bar

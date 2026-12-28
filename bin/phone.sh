@@ -27,6 +27,8 @@ phone_guarded() {
 }
 # Everything the phone needs to compile; not the Rust build tree.
 sync_sources() {
+    tar -C "${OMAKIT:-$root/../omakit}" --exclude=./build --exclude=./.git -cf - . |
+        phone "mkdir -p '$work/omakit' && tar -C '$work/omakit' -xf -"
     tar -C "$root" --exclude=./core/target --exclude=./build --exclude=./.git -cf - . |
         phone "mkdir -p '$work/src' && tar -C '$work/src' -xf -"
 }

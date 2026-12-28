@@ -2,6 +2,7 @@
 // The whole interface, and what happens on Back. Needs app, files, selection and theme in its context
 // (docs/CONTRACT.md, section 2).
 import QtQuick
+import Omakit
 
 FocusScope {
     id: shell
@@ -26,7 +27,7 @@ FocusScope {
     // `canShare` is an extra of the C++ side: false where nothing can take a share.
     readonly property bool canShare: app.canShare !== false
 
-    Ui { id: ui }
+    Ui { id: ui; property var pageUrl: (id, n) => "image://page/" + id + "?n=" + n }
 
     // --- Back
     function back() {
@@ -203,6 +204,7 @@ FocusScope {
         Toast {
             id: toast
             objectName: "toast"
+            onUndoTapped: app.undo()
             anchors { horizontalCenter: parent.horizontalCenter; bottom: foot.top; bottomMargin: 16 }
             width: Math.min(parent.width - 32, 480)
         }

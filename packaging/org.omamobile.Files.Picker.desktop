@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=File dialog
+Comment=Choose files for another app
+Exec=omafiles
+Icon=org.omamobile.Files
+NoDisplay=true
+StartupWMClass=org.omamobile.Files.Picker

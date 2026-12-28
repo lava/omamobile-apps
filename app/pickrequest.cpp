@@ -42,6 +42,7 @@ void PickRequest::registerTypes() {
     static std::once_flag once;
     std::call_once(once, [] {
         qDBusRegisterMetaType<FilterRule>();
+        qDBusRegisterMetaType<QByteArrayList>();
         qDBusRegisterMetaType<QList<FilterRule>>();
         qDBusRegisterMetaType<FileFilter>();
         qDBusRegisterMetaType<QList<FileFilter>>();

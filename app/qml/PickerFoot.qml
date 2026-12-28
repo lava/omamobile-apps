@@ -2,6 +2,7 @@
 // The dialog's bottom bar: the name to save as, what may be chosen, Cancel and the app's own word for yes.
 // Beside each other where the window is wide, and only the name and the buttons where it is low.
 import QtQuick
+import Omakit
 
 Rectangle {
     id: foot
@@ -54,7 +55,8 @@ Rectangle {
                 objectName: "filterButton"
                 visible: shell.filterNames.length > 1
                 width: strip.each
-                text: qsTr("Show: %1").arg(shell.filterNames[picker.filter] || "")
+                readonly property string name: shell.filterNames[picker.filter] || ""
+                text: width < ui.px(160) ? name : qsTr("Show: %1").arg(name)
                 onTapped: shell.show("filter")
             }
             PushButton {

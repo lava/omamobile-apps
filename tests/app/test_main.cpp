@@ -28,6 +28,7 @@ int main(int argc, char **argv) {
     failed += runModelTests(argc, argv);
     failed += runThemeTests(argc, argv);
     failed += runImageTests(argc, argv);
+    failed += runPreviewTests(argc, argv);
     failed += runAppTests(argc, argv);
     std::printf("%s: %d failed\n", failed ? "FAIL" : "PASS", failed);
     return failed ? 1 : 0;

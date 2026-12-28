@@ -19,7 +19,7 @@ PortalService::PortalService(QObject *parent) : QObject(parent) { PickRequest::r
 
 bool PortalService::own() {
     auto bus = QDBusConnection::sessionBus();
-    return bus.isConnected() && bus.registerObject(desktopPath, this, QDBusConnection::ExportScriptableSlots)
+    return bus.isConnected() && bus.registerObject(desktopPath, this, QDBusConnection::ExportScriptableContents)
         && bus.registerService(service);
 }
 
@@ -45,7 +45,7 @@ void PortalService::begin(const char *method, const QDBusObjectPath &handle, con
                           const QVariantMap &options) {
     setDelayedReply(true);
     auto request = PickRequest::fromOptions(QLatin1String(method), appId, title, options);
-    if (request.dir.isEmpty()) request.dir = m_lastDir.value(appId);
+    if (request.dir.isEmpty() && request.file.isEmpty()) request.dir = m_lastDir.value(appId);
     m_sessions.removeAll(nullptr);
     if (m_sessions.size() >= maxDialogs) {
         connection().send(message().createErrorReply(QDBusError::LimitsExceeded, QStringLiteral("Too many file dialogs are open.")));

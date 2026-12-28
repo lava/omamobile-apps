@@ -2,6 +2,7 @@
 // A file dialog for another app, made of Omafiles' own parts. Needs app, files, selection, theme and picker in its
 // context (docs/CONTRACT.md, section 5). It chooses files and changes none.
 import QtQuick
+import Omakit
 
 FocusScope {
     id: shell
@@ -31,7 +32,7 @@ FocusScope {
     function canLook(entry) { return !entry.isDir && !entry.broken && !dimmed(entry) && ["image", "pdf", "text", "code"].includes(entry.kind) }
     function remember(entry) {}
 
-    Ui { id: ui }
+    Ui { id: ui; property var pageUrl: (id, n) => "image://page/" + id + "?n=" + n }
 
     // --- Back: one step at a time, through the folders one came by, and out at the first
     function back() {

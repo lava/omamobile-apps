@@ -1,0 +1,21 @@
+--- a/packages/omamobile-shell/portal/hyprland-portals.conf
++++ b/packages/omamobile-shell/portal/hyprland-portals.conf
+@@ -8,11 +8,12 @@
+ # shell's sheet, not GTK's desktop dialog. gtk is the fallback if
+ # omamobile.portal is missing.
+ org.freedesktop.impl.portal.Access=omamobile;gtk
+-# Open, save and folder dialogs from xdg-desktop-portal-gnome: Nautilus's
+-# libadwaita file chooser, which adapts to the phone's 480 px (sidebar
+-# collapsed, touch-sized rows), instead of GTK 3's desktop chooser.
+-org.freedesktop.impl.portal.FileChooser=gnome;gtk
+-# "Open With" from there too, for the same reason: GTK 3's is wider than the
+-# screen, and Hyprland squeezed it to fit. Only these two: the gnome
++# Open, save and folder dialogs from Omafiles, the phone's file manager. Where
++# it is not installed, from xdg-desktop-portal-gnome: Nautilus's libadwaita
++# file chooser, which adapts to a narrow screen, unlike GTK 3's. To have
++# Nautilus's in any case, make this line FileChooser=gnome;gtk again.
++org.freedesktop.impl.portal.FileChooser=omafiles;gnome;gtk
++# "Open With" from xdg-desktop-portal-gnome: GTK 3's is wider than the
++# screen, and Hyprland squeezed it to fit. Nothing else from there: the gnome
+ # backend's other interfaces need gnome-shell.
+ org.freedesktop.impl.portal.AppChooser=gnome;gtk

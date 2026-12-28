@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A name is taken where files are being put. The job waits until this is answered.
 import QtQuick
+import Omakit
 
 Dialog {
     id: dialog

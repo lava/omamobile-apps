@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The way here from the nearest place. Scrolls sideways, and always comes to rest on the current folder.
 import QtQuick
+import Omakit
 
 Flickable {
     id: bar

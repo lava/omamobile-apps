@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import QtTest
+import Omakit.Test
 import "../../app/qml"
 
 // Main.qml itself, on the same fakes.

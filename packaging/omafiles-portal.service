@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# The file dialogs of all apps (docs/PORTAL.md). D-Bus starts it when
+# xdg-desktop-portal first needs it, which is when that starts itself.
+[Unit]
+Description=Omafiles file dialogs (portal FileChooser backend)
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.omafiles
+ExecStart=/usr/local/bin/omafiles --portal
+Restart=on-failure

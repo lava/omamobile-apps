@@ -55,4 +55,45 @@ Item {
             dress(data); shell.show("create"); shoot("19-new", data)
         }
     }
+    UiCase {
+        id: dialogs
+        name: "PickerShots"
+        readonly property var picker: stage ? stage.picker : null
+        Component { id: maker; PickerStage {} }
+        function init_data() { return [{ tag: "dark", light: false }, { tag: "light", light: true }] }
+        function dress(data, what, w, h, scale) {
+            if (stage) stage.destroy()
+            stage = createTemporaryObject(maker, dialogs.parent)
+            stage.theme.light = data.light; stage.width = w || 360; stage.height = h || 712; stage.theme.fontScale = scale || 1
+            app.title = "Invoices"; app.crumbs = ["Home", "Documents", "Invoices"].map((l, i) => ({ id: "/" + i, label: l }))
+            const f = (n, k, more) => stage.entry(n, k, more)
+            files.append([f("2025", "folder"), f("Letters", "folder"), f("Annual report with a rather long name 2026 (final, signed).pdf", "pdf"),
+                f("budget.ods", "document"), f("fjord.jpg", "image"), f("harbour.jpg", "image"), f("notes.txt", "text"), f("song.flac", "audio"), f("main.rs", "code")])
+            stage.start(what); wait(150)
+        }
+        function shoot(name, data) {
+            wait(450)
+            let done = false
+            verify(stage.grabToImage(r => { verify(r.saveToFile("@OUT@/picker-" + name + "-" + data.tag + ".png")); done = true }, Qt.size(stage.width * 2, stage.height * 2)))
+            tryVerify(() => done, 5000)
+        }
+        function test_shots(data) {
+            const kinds = { filters: ["All files", "Pictures"], wants: ["", ".jpg"] }
+            const encoding = [{ id: "e", label: "Encoding", options: [{ id: "u", label: "UTF-8" }, { id: "l", label: "Latin-1" }], value: "u" }, { id: "b", label: "Keep a backup", options: [], value: "true" }]
+            dress(data, { title: "File Upload" }); tap(row(2)); shoot("01-open", data)
+            dress(data, Object.assign({ multiple: true, filter: 1, choices: encoding }, kinds)); tap(row(4)); tap(row(5)); shoot("02-several-filtered", data)
+            tapName("filterButton"); shoot("03-filter", data)
+            dress(data, { mode: "folder", title: "Choose the download folder", acceptLabel: "Use" }); shoot("04-folder", data)
+            dress(data, { mode: "save", suggestedName: "Invoice 2026-12.pdf" }); shoot("05-save", data)
+            tap(row(5)); calm(); tapName("acceptButton"); shoot("06-replace", data)
+            dress(data, { mode: "save", suggestedName: "Invoice 2026-12.pdf" }, 360, 430); get("nameField").text = "a/b"; get("nameField").forceActiveFocus(); shoot("07-save-keyboard", data)
+            dress(data, { mode: "save", suggestedName: "Invoice 2026-12.pdf" }, 712, 170); get("nameField").forceActiveFocus(); shoot("08-save-keyboard-sideways", data)
+            dress(data, Object.assign({ mode: "save", suggestedName: "Invoice 2026-12.pdf", choices: encoding }, kinds), 712, 360); shoot("09-save-sideways", data)
+            dress(data, Object.assign({ mode: "save", suggestedName: "Invoice 2026-12.pdf", appName: "LibreOffice Writer", choices: encoding }, kinds), 360, 712, 1.3); shoot("10-save-large-font", data)
+            dress(data, { choices: encoding }); tapName("choicesButton"); shoot("11-options", data)
+            dress(data); app.previewAnswer = { lines: ["Things to do", "", "- write", "- send"], cut: false }; tap(get("more", row(6))); shoot("12-look", data)
+            dress(data, { mode: "saveMany", fileCount: 4, renamed: 1 }); shoot("13-save-several", data)
+            dress(data, { multiple: true }); app.setPref("view", "grid"); wait(60); shoot("14-grid", data)
+        }
+    }
 }

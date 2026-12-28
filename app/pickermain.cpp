@@ -3,17 +3,15 @@
 #include "appcontroller.h"
 #include "core.h"
 #include "filesmodel.h"
-#include "iconprovider.h"
+#include "pageprovider.h"
 #include "picker.h"
 #include "selection.h"
+#include "setup.h"
 #include "theme.h"
-#include "thumbprovider.h"
-#include <QFont>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSocketNotifier>
 #include <cstdio>
@@ -47,12 +45,9 @@ int runPicker(int argc, char **argv, const std::function<void(QQuickWindow *)> &
         return 2;
     }
     QGuiApplication application(argc, argv);
-    application.setApplicationName(QStringLiteral("omafiles"));
-    application.setApplicationDisplayName(QStringLiteral("Omafiles"));
-    application.setApplicationVersion(QStringLiteral(OMAFILES_VERSION));
     // Not Omafiles' own id: a tap on its icon must not land in an app's dialog.
-    application.setDesktopFileName(QStringLiteral("org.omamobile.Files.Picker"));
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
+    Omakit::prepare(application, QStringLiteral("omafiles"), QStringLiteral("Omafiles"), QStringLiteral(OMAFILES_VERSION),
+                    QStringLiteral("org.omamobile.Files.Picker"));
 
     // The service holds the other end for as long as the dialog is wanted.
     QSocketNotifier wanted(STDIN_FILENO, QSocketNotifier::Read);
@@ -73,7 +68,6 @@ int runPicker(int argc, char **argv, const std::function<void(QQuickWindow *)> &
         AppController app(&core, &files, &selection);
         app.limitToPicking();
         Picker picker(PickRequest::fromJson(request), &app, &files);
-        application.setFont(QFont(theme.fontFamily()));
         const auto recolor = [&] { files.setIconColors(theme.folder(), theme.foreground()); };
         QObject::connect(&theme, &Theme::changed, &files, recolor);
         recolor();
@@ -82,15 +76,12 @@ int runPicker(int argc, char **argv, const std::function<void(QQuickWindow *)> &
         });
         {
             QQmlApplicationEngine engine;
-            engine.addImageProvider(QStringLiteral("icon"), new IconProvider);
-            engine.addImageProvider(QStringLiteral("thumb"), new ThumbProvider);
-            engine.addImageProvider(QStringLiteral("picture"), new ThumbProvider(ThumbProvider::Picture));
-            engine.addImageProvider(QStringLiteral("page"), new ThumbProvider(ThumbProvider::Page));
+            Omakit::equip(engine, theme);
+            engine.addImageProvider(QStringLiteral("page"), new PageProvider);
             auto *context = engine.rootContext();
             context->setContextProperty(QStringLiteral("app"), &app);
             context->setContextProperty(QStringLiteral("files"), &files);
             context->setContextProperty(QStringLiteral("selection"), &selection);
-            context->setContextProperty(QStringLiteral("theme"), &theme);
             context->setContextProperty(QStringLiteral("picker"), &picker);
             QObject::connect(&picker, &Picker::answered, &application, [&](const QJsonObject &answer) {
                 for (auto *root : engine.rootObjects())

@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.omafiles
+Exec=/usr/local/bin/omafiles --portal
+SystemdService=omafiles-portal.service

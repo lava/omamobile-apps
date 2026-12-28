@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What the dialog is for and who asks, with the places, search and more. As TopBar while searching.
 import QtQuick
+import Omakit
 
 Item {
     id: bar

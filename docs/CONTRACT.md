@@ -4,7 +4,8 @@ A phone file manager in the spirit of Material Files (design only: that
 project is GPL-3.0, take no code, strings or icons from it).
 
     app/qml/*.qml      the interface            (QML, no file access of its own)
-    app/*.cpp, *.h     thin Qt layer            (list model, theme, icons, thumbnails)
+    app/*.cpp, *.h     thin Qt layer            (list model, clipboard, previews)
+    ../omakit/         shared with other apps   (controls, icons, theme, thumbnails)
     core/              all file work            (Rust staticlib, no Qt)
 
 ## 1. Core C ABI (core/omafiles_core.h)
@@ -154,3 +155,28 @@ Images: `image://icon/<name>?color=<#rrggbb>` tinted app icons,
 No test, script or trial run touches real user files. Tests make their own
 mktemp directory and set HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME
 and XDG_CACHE_HOME inside it.
+
+## 5. The file dialog
+
+`PickerUi.qml` is a second interface from the same parts, in a process of its
+own (docs/PORTAL.md). `app` is limited to picking there: only `mkdir` changes
+anything, `setPref` is for this dialog only, there is no trash, and nothing is
+opened. Besides section 2 it has `picker`:
+
+- constant: `string mode` ("open", "folder", "save", "saveMany"), `bool multiple`, `string title`,
+  `string appName` ("" unknown), `string acceptLabel` ("" none given), `list filters` (names), `int fileCount`
+- `int filter` (-1 none; may be set), `var choices` [{id, label, options: [{id, label}], value}] (no options: "true" or "false"),
+  `string suggestedName`, `bool canWrite` (into the folder shown)
+- `accepts(id) -> bool`, `setChoice(id, value)`, `takeName(id)`, `nameProblem(name) -> string`, `replaces(name) -> bool`,
+  `renamedHere() -> int`
+- the answer, once: `choose(ids)`, `chooseFolder()`, `save(name)`, `saveAll()` (each false if it cannot be), `cancel()`
+
+The parts used by both ask their `shell`: `picking`, `dimmed(entry)`, `markedIds`, and while picking `canLook(entry)`.
+
+One tap selects a file (a toggle with `multiple`) and opens a folder; a long press or the eye looks at it.
+Files the filter leaves out are dimmed and do nothing. Back: dialog or sheet, preview, search, name field, the
+selection of several, then back through the folders one came by, and at the first it cancels.
+"Save" over a file asks first, and never touches the file: the calling app writes it.
+
+For "show in folder", `app` has the signals `showing()` (close what covers the list), `marked(ids)` and
+`propertiesWanted(ids)`.

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Builds from this checkout: cd packaging && makepkg
+# Builds from this checkout, with Omakit next to it: cd packaging && makepkg
 pkgname=omafiles
 pkgver=$(cat "${startdir:-.}/version")
 pkgrel=1
@@ -21,6 +21,17 @@ package() {
   install -Dm755 build/omafiles "$pkgdir/usr/bin/omafiles"
   install -Dm644 packaging/org.omamobile.Files.desktop "$pkgdir/usr/share/applications/org.omamobile.Files.desktop"
   install -Dm644 packaging/org.omamobile.Files.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.omamobile.Files.svg"
+  install -Dm644 packaging/org.omamobile.Files.Picker.desktop "$pkgdir/usr/share/applications/org.omamobile.Files.Picker.desktop"
+  # The file dialogs, once portals.conf picks them (docs/PORTAL.md). Show in folder is left to the user, as
+  # Nautilus and others own /usr/share/dbus-1/services/org.freedesktop.FileManager1.service.
+  install -Dm644 packaging/omafiles.portal "$pkgdir/usr/share/xdg-desktop-portal/portals/omafiles.portal"
+  local f
+  for f in org.freedesktop.impl.portal.desktop.omafiles.service:share/dbus-1/services omafiles-portal.service:lib/systemd/user \
+      org.freedesktop.FileManager1.service:share/omafiles; do
+    install -dm755 "$pkgdir/usr/${f#*:}"
+    sed 's|/usr/local/bin|/usr/bin|' "packaging/${f%:*}" > "$pkgdir/usr/${f#*:}/${f%:*}"
+    chmod 644 "$pkgdir/usr/${f#*:}/${f%:*}"
+  done
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 docs/LICENSE.loaf "$pkgdir/usr/share/licenses/$pkgname/LICENSE.loaf"
 }
