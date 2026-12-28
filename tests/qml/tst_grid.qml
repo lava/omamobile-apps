@@ -88,9 +88,8 @@ Item {
         function test_selecting_scrolls_at_the_edge() {
             const at = holdAt(middle(tile(4))), end = shell.height - 20
             drag(at, 0, end - at.y)
-            wait(1500)
-            verify(rows().contentY > 200, "scrolled to " + rows().contentY)
-            verify(selection.count > 20, selection.count + " selected")
+            // However slow the machine is: it goes on for as long as the finger is there.
+            tryVerify(() => rows().contentY > 200 && selection.count > 20, 15000)
             lift(at); wait(20)
             const n = selection.count
             wait(200); compare(selection.count, n)
