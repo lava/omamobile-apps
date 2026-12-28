@@ -1,0 +1,107 @@
+# Lens table for the Google Pixel 7 Pro (cheetah, gs201) running
+# Omamobile. Cameras are matched by their libcamera id, the sensor's device
+# tree path that `cam -l` prints.
+#
+# zoom: field of view relative to the main camera, z = tan(FOV_main/2) /
+#   tan(FOV/2) from Google's published diagonal fields of view (main 82°,
+#   ultrawide 125.8°, telephoto 20.6°). Derived, not yet calibrated on our
+#   own frames.
+# preview/still: the processed stream sizes asked of libcamera's software
+#   ISP. libcamera may adjust them; the app uses what it gets.
+# rotation: leave out to use libcamera's Rotation property.
+# base_iso: ISO at analog gain 1, to show and record gain as ISO
+#   (ISO = gain x base_iso). 50 for each sensor, an estimate: no published
+#   figure; calibrate against a reference meter.
+# coverage: [width, height] of the frame: the share of the lens's whole
+#   field of view (its still mode's) that the preview mode shows. Left out,
+#   it is derived from the preview and still sizes (whole-factor binning, a
+#   centered crop): the main camera's 16:9 preview is 0.99 x 0.74 of its 4:3
+#   sensor.
+# zoom_still: a larger, unbinned still mode for zoomed photos, [w, h]. A
+#   single photo at or past zoom_still_from (default 1.5) times the lens's
+#   own view is taken in it, so the zoom crop has real pixels instead of a
+#   crop of the binned still. Bursts (HDR, Night) keep the still mode.
+#   zoom_still_quad_bayer = true: that mode reads the sensor's 2x2 groups
+#   of same-color pixels as they sit; the photo is developed from its raw
+#   frame (remosaiced, then finished as the ISP would).
+# zoom_preview: a larger preview mode for a zoomed view, [w, h]. From
+#   zoom_preview_from (default 1.5) times the lens's own view the preview
+#   streams in it, so a 2x or 3x view isn't a few pixels of a binned
+#   preview stretched over the screen; it usually runs at a lower frame
+#   rate. A preset switches modes at once, a pinch when it ends, and video
+#   keeps the preview mode.
+# true_framing: draw a preview that covers less than the lens's whole view
+#   at its true size inside it, so every lens frames the scene alike (with
+#   empty bands where the preview doesn't reach). Off by default: such a
+#   preview fills the view, tighter than the photo (which has the whole
+#   4:3 view) and than the other lenses at the same zoom. A preview that
+#   covers the whole view is always drawn true. Turn it on for the main
+#   camera once it previews in a 4:3 mode (CAMERA-PLAN CAM-M.5b), or drop
+#   its 16:9 preview for a 4:3 one, which needs no flag.
+# axis: [x, y], where the lens's optical axis lands on the main camera's
+#   upright picture (0..1). The lenses sit 1-2 cm apart; at a lens switch the
+#   crop moves by the difference so the subject stays put. The center until
+#   calibrated: photograph a target a few meters away with each lens (the
+#   offset changes with distance, so pick the usual one).
+# focal_length_mm: the real focal length, for EXIF, from the sensor
+#   diagonal (Google's pixel size x the full pixel array) and the field of
+#   view: f = diagonal / (2 tan(FOV/2)). Derived, not measured.
+
+device = "cheetah"
+max_zoom = 15.0
+
+[[lens]]
+role = "main"
+name = "Main"
+id = "/base/soc@0/usi@109000c0/i2c@10900000/camera-sensor@3d" # Samsung S5KGN1
+zoom = 1.0
+f_number = 1.85
+focal_length_35mm = 25
+focal_length_mm = 7.05
+base_iso = 50
+preview = [2016, 1136]
+still = [4080, 3072]
+autofocus = true
+
+[[lens]]
+role = "ultrawide"
+name = "Ultrawide"
+id = "/base/soc@0/usi@109200c0/i2c@10920000/camera-sensor@1a" # Sony IMX386
+zoom = 0.45
+f_number = 2.2
+focal_length_35mm = 11
+focal_length_mm = 1.61
+base_iso = 50
+preview = [2016, 1508]
+# The full mode, since kernel 00545 keeps its lines under the CSIS write
+# DMA's limit (330 MB/s; CAMERA-PLAN CAM-M.5l).
+still = [4032, 3016]
+autofocus = true
+
+[[lens]]
+role = "tele"
+name = "Telephoto"
+id = "/base/soc@0/usi@109300c0/i2c@10930000/camera-sensor@2d" # Samsung S5KGM5
+zoom = 4.78
+f_number = 3.5
+focal_length_35mm = 119
+focal_length_mm = 19.26
+base_iso = 50
+preview = [2016, 1512]
+still = [4032, 3024]
+# The SEM1215SA lens doesn't answer yet (CAMERA-PLAN CAM-T T.3).
+autofocus = false
+
+[[lens]]
+role = "front"
+name = "Front"
+id = "/base/soc@0/usi@109100c0/i2c@10910000/camera-sensor@10" # Samsung S5K3J1
+zoom = 1.0
+f_number = 2.2
+focal_length_35mm = 21
+focal_length_mm = 2.74
+base_iso = 50
+preview = [1912, 1368]
+still = [3840, 2736]
+autofocus = false
+mirror = true
