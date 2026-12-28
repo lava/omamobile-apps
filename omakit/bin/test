@@ -1,0 +1,13 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Builds the example and tests the kit, in the container (see container.sh).
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+. "$root/bin/container.sh"
+status=0
+make_in example example/hello.pro
+make_in tests tests/app/app_tests.pro
+run_in qt-layer 'timeout 900 /w/tests/app_tests' || status=1
+run_in interface 'timeout 900 sh /omakit/bin/qml-tests /omakit/tests/qml' || status=1
+run_in program 'timeout 300 dbus-run-session -- bash /omakit/tests/app/program.sh /w/example/hello' || status=1
+exit $status

@@ -1,0 +1,40 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Runs the interface tests in FOLDER (tst_*.qml), offscreen, with `import Omakit` and `import Omakit.Test`.
+#   bin/qml-tests FOLDER [arguments for qmltestrunner, for example Touch::test_tap_opens_once]
+# With OMAKIT_SHOTS=/some/dir FOLDER/shots.qml runs as well, with @OUT@ in it replaced by that folder.
+# Nothing outside a temporary folder is written, and it is removed afterwards.
+set -eu
+kit=$(cd "$(dirname "$0")/.." && pwd)
+here=$(cd "$1" && pwd)
+shift
+runner=${QMLTESTRUNNER:-}
+for c in /usr/lib/qt6/bin/qmltestrunner qmltestrunner6 qmltestrunner; do
+    [ -n "$runner" ] || runner=$(command -v "$c" || true)
+done
+[ -n "$runner" ] || { echo "qmltestrunner not found (qt6-declarative)" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT INT TERM
+mkdir -m 700 "$tmp/run"
+cd "$tmp"
+export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_STATE_HOME="$tmp/state" XDG_CACHE_HOME="$tmp/cache" XDG_RUNTIME_DIR="$tmp/run"
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_READ=1 QT_IM_MODULE=none
+unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE QT_IM_MODULES || true
+code=0 limit=${OMAKIT_TEST_SECONDS:-600}
+if [ $# -gt 0 ]; then "$runner" -import "$kit/qml" -input "$here" "$@" || code=$?
+else
+    # At the same time, each to its own file. The limit is for a hang, not for a slow machine.
+    pids=
+    for f in "$here"/tst_*.qml; do
+        timeout "$limit" "$runner" -import "$kit/qml" -input "$f" > "$tmp/$(basename "$f").log" 2>&1 & pids="$pids $!"
+    done
+    for p in $pids; do wait "$p" || code=$?; done
+    cat "$tmp"/tst_*.log
+fi
+if [ -n "${OMAKIT_SHOTS:-}" ]; then
+    mkdir -p "$OMAKIT_SHOTS"
+    trap 'rm -rf "$tmp" "$here/tst_zz_shots.qml"' EXIT INT TERM
+    sed "s|@OUT@|$OMAKIT_SHOTS|" "$here/shots.qml" > "$here/tst_zz_shots.qml"
+    timeout "$limit" "$runner" -import "$kit/qml" -input "$here/tst_zz_shots.qml" || code=$?
+fi
+exit $code

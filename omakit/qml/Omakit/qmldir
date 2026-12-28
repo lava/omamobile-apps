@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+module Omakit
+ActionSheet 1.0 ActionSheet.qml
+Busy 1.0 Busy.qml
+ConfirmDialog 1.0 ConfirmDialog.qml
+Dialog 1.0 Dialog.qml
+Field 1.0 Field.qml
+IconButton 1.0 IconButton.qml
+Icon 1.0 Icon.qml
+Line 1.0 Line.qml
+Pair 1.0 Pair.qml
+Press 1.0 Press.qml
+PushButton 1.0 PushButton.qml
+Shade 1.0 Shade.qml
+Sheet 1.0 Sheet.qml
+SheetRow 1.0 SheetRow.qml
+Tick 1.0 Tick.qml
+Toast 1.0 Toast.qml
+Txt 1.0 Txt.qml
+Ui 1.0 Ui.qml
