@@ -61,7 +61,8 @@ QVariantMap readText(int fd) {
     if (cut && !marked) // not in the middle of a character
         while (!raw.isEmpty() && (uchar(raw.back()) & 0xC0) == 0x80) raw.chop(1);
     if (cut && !marked && !raw.isEmpty() && uchar(raw.back()) >= 0xC0) raw.chop(1);
-    QStringDecoder decode(marked.value_or(QStringConverter::Utf8));
+    // Stateless: a character left unfinished at the end is an error as well.
+    QStringDecoder decode(marked.value_or(QStringConverter::Utf8), QStringConverter::Flag::Stateless);
     QString text = decode(raw);
     if (decode.hasError() && !marked) text = QString::fromLatin1(raw);
     text.replace(QLatin1String("\r\n"), QLatin1String("\n"));

@@ -40,7 +40,15 @@ export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_RE
 unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE QT_IM_MODULES || true
 code=0
 if [ $# -gt 0 ]; then "$runner" -input "$here" "$@" || code=$?
-else for f in "$here"/tst_*.qml; do timeout 120 "$runner" -input "$f" || code=$?; done; fi
+else
+    # At the same time, each to its own file. The limit is for a hang, not for a slow machine.
+    pids=
+    for f in "$here"/tst_*.qml; do
+        timeout 600 "$runner" -input "$f" > "$tmp/$(basename "$f").log" 2>&1 & pids="$pids $!"
+    done
+    for p in $pids; do wait "$p" || code=$?; done
+    cat "$tmp"/tst_*.log
+fi
 if [ -n "${OMAFILES_SHOTS:-}" ]; then
     mkdir -p "$OMAFILES_SHOTS"
     sed "s|@OUT@|$OMAFILES_SHOTS|" "$here/shots.qml" > "$here/tst_zz_shots.qml"

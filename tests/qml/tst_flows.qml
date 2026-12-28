@@ -185,6 +185,10 @@ Item {
         function test_text_preview() {
             look(6, "code"); compare(app.last("preview"), ["preview", files.get(6).fileId, "text"])
             tryCompare(get("lines"), "count", 3); compare(get("previewName").text, files.get(6).name)
+            verify(has("previewCaption"))
+            const paper = get("paper"), at = paper.mapToItem(shell, 0, 0)
+            verify(at.x >= 12 && at.x + paper.width <= shell.width - 12, "set in from the edges")
+            verify(!Qt.colorEqual(paper.color, theme.background))
             app.previewReady({ id: "/another", lines: ["x"], cut: false }); compare(get("lines").count, 3)
             // To an app and back, without losing the preview.
             tapName("previewOpenWith"); calm(); compare(shell.overlay, "openWith")
