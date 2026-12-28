@@ -28,7 +28,13 @@ FocusScope {
     onRingingIdsChanged: {
         ringHidden = false
         if (ringing.length > 0) { closeOverlay(); Qt.inputMethod.hide() }
-        else if (onlyForRing) { onlyForRing = false; leave() }
+        else ringOver()
+    }
+    function ringOver() {
+        if (!onlyForRing || !app.connected || ringing.length > 0) return
+        onlyForRing = false
+        // Someone who hid the ringing and went on to something else is not thrown out.
+        if (!editing && !addingTimer && !overlay && tab === 0) leave()
     }
 
     function back() {
@@ -48,7 +54,10 @@ FocusScope {
     }
     Connections {
         target: app
-        function onStateChanged() { shell.now = app.now() }
+        function onStateChanged() {
+            shell.now = app.now()
+            shell.ringOver()             // dismissed elsewhere before this was up
+        }
         function onFailed(message) { toast.show(message, false) }
         function onSaved(reply) { shell.told(reply) }
     }

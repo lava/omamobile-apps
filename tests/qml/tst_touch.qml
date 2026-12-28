@@ -95,6 +95,13 @@ Item {
             shell.onlyForRing = true
             put("ring"); compare(stage.leaves, 0)
             app.set({}); wait(30); compare(stage.leaves, 1)
+            setup()
+            shell.onlyForRing = true
+            app.set({}); wait(30); compare(stage.leaves, 1, "nothing rings any more")
+            setup()
+            shell.onlyForRing = true
+            put("ring"); goBack(); calm(); tapName("add"); wait(30); verify(shell.editing)
+            app.set({}); wait(30); compare(stage.leaves, 0)
         }
     }
 }
