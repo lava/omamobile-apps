@@ -183,6 +183,17 @@ private slots:
         m_app->answer("replace", false);
         QTRY_COMPARE(m_toasts->size(), 1);
         QCOMPARE(read(m_home + "/Downloads/a.txt"), "a");
+        // The replaced one comes back, and goes again for good measure.
+        finish([&] { m_app->undo(); });
+        QCOMPARE(read(m_home + "/Downloads/a.txt"), "other a");
+        QCOMPARE(read(m_home + "/Documents/a.txt"), "a");
+        m_toasts->clear();
+        m_app->copy({id(m_home + "/Documents/a.txt")});
+        m_app->paste();
+        QTRY_VERIFY(!m_app->ask().toMap().isEmpty());
+        m_app->answer("replace", false);
+        QTRY_COMPARE(m_toasts->size(), 1);
+        QCOMPARE(read(m_home + "/Downloads/a.txt"), "a");
     }
     void move() {
         m_app->cut({id(m_home + "/Documents/b.txt")});
@@ -233,14 +244,22 @@ private slots:
         QTRY_VERIFY(names().contains("a.txt"));
         picture("trash");
         const auto trashed = [&] { return names().filter(QRegularExpression("^a.*\\.txt$")); };
-        QCOMPARE(trashed().size(), 2); // this one, and the copy undone earlier, under its other name
+        // Besides this one: copies undone earlier, and the one that was replaced.
+        const int others = trashed().size() - 1;
+        QVERIFY(others >= 2);
+        const auto replaced = [&] {
+            for (const auto &e : m_files->entries())
+                if (e->name.startsWith("a") && e->origin.contains("Downloads") && read(m_home + "/.local/share/Trash/files/" + e->id.section('/', -1)) == "other a") return true;
+            return false;
+        };
+        QVERIFY(replaced());
         QString mine;
         for (const auto &e : m_files->entries()) if (e->name == "a.txt" && e->origin.contains("Documents")) mine = e->id;
         QVERIFY(!mine.isEmpty());
         finish([&] { m_app->restore({mine}); });
         QCOMPARE(toast(), "1 item restored.");
         QCOMPARE(read(a), "a");
-        QTRY_COMPARE(trashed().size(), 1);
+        QTRY_COMPARE(trashed().size(), others);
         const int before = m_files->count();
         QString other;
         for (const auto &e : m_files->entries()) if (e->name == trashed().first()) other = e->id;

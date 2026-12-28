@@ -38,7 +38,19 @@ Item {
             case "list": break
             default: shell.show(state)
             }
-            wait(180)
+            still()
+        }
+        // Until nothing slides any more; how long that takes depends on the machine.
+        function still() {
+            let before = ""
+            for (let i = 0; i < 40; i++) {
+                wait(90)
+                const places = []
+                walk(shell, item => { if (item.objectName) { const at = item.mapToItem(shell, 0, 0); places.push(item.objectName, at.x, at.y, item.width, item.height) } })
+                const now = places.join(" ")
+                if (now === before) return
+                before = now
+            }
         }
         function sizes_data() {
             const out = []
