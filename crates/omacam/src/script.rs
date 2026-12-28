@@ -26,7 +26,7 @@ pub enum Step {
     Tap(f64, f64),
     /// Switch to night, photo, video or qr (`shutter` then records and stops).
     Mode(String),
-    /// The HDR chip.
+    /// The HDR switch.
     Hdr(bool),
     /// Show or hide the Pro panel.
     Pro(bool),

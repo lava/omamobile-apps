@@ -217,7 +217,7 @@ pub struct Settings {
     pub video_fps: u32,
     /// Steady videos with the gyroscope, where the phone has one.
     pub stabilization: bool,
-    /// Photos are HDR bursts, merged and tone mapped (the HDR chip).
+    /// Photos are HDR bursts, merged and tone mapped (HDR in the Pro panel).
     pub hdr: bool,
     /// The picture fills the screen, cut at the sides (off: all of it
     /// shows). The photo always has the whole picture.

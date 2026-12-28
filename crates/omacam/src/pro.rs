@@ -44,6 +44,7 @@ pub struct ProPanel {
     pub root: gtk::Box,
     chips: Vec<(Kind, gtk::Button, gtk::Label, gtk::Label)>,
     histogram: gtk::ToggleButton,
+    toggles: gtk::Box,
     editor: gtk::Box,
     selected: Cell<Option<Kind>>,
     /// The view the open editor was built for.
@@ -94,8 +95,12 @@ impl ProPanel {
         histogram.set_tooltip_text(Some("Histogram"));
         histogram.add_css_class("pro-chip");
         histogram.add_css_class("turnable");
-        row.append(&histogram);
+        // A row of their own: six in one don't fit a phone's width.
+        let toggles = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        toggles.set_homogeneous(true);
+        toggles.append(&histogram);
         root.append(&editor);
+        root.append(&toggles);
         root.append(&row);
         let emitting = Rc::new(Cell::new(false));
         let flag = emitting.clone();
@@ -103,6 +108,7 @@ impl ProPanel {
             root,
             chips,
             histogram,
+            toggles,
             editor,
             selected: Cell::new(None),
             built_for: RefCell::new(None),
@@ -135,6 +141,11 @@ impl ProPanel {
             }
         });
         panel
+    }
+
+    /// Put a switch of the app's own before the histogram's.
+    pub fn add_toggle(&self, b: &gtk::ToggleButton) {
+        self.toggles.prepend(b);
     }
 
     /// Open the editor of one control (the test script uses this).

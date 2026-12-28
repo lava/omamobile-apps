@@ -237,6 +237,7 @@ struct App {
     setting_fps: Cell<bool>,
     /// Photo: HDR bursts on or off.
     hdr_toggle: gtk::ToggleButton,
+    pro_hdr: gtk::Label,
     setting_hdr: Cell<bool>,
     /// "Hold still" while a burst is taken, then "Merging" until it's saved.
     burst_chip: gtk::Box,
@@ -505,7 +506,16 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     let gear = round_button("emblem-system-symbolic", "Settings");
     gear.remove_css_class("round-button");
     gear.add_css_class("top-button");
-    let pro_toggle = gtk::ToggleButton::with_label("Pro");
+    let pro_toggle = gtk::ToggleButton::new();
+    // HDR stays on when the panel is closed: the button says so.
+    let pro_hdr = gtk::Label::new(Some("HDR"));
+    pro_hdr.add_css_class("pro-note");
+    pro_hdr.set_visible(false);
+    let pro_words = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    pro_words.set_valign(gtk::Align::Center);
+    pro_words.append(&gtk::Label::new(Some("Pro")));
+    pro_words.append(&pro_hdr);
+    pro_toggle.set_child(Some(&pro_words));
     pro_toggle.add_css_class("top-button");
     pro_toggle.set_tooltip_text(Some("Shutter, ISO, white balance and focus"));
     // The buttons over the top right of the picture.
@@ -641,10 +651,10 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     top_bar.prepend(&fps_toggle);
     // Photo: HDR, in the same place (the two never show together).
     let hdr_toggle = gtk::ToggleButton::with_label("HDR");
-    hdr_toggle.add_css_class("top-button");
+    hdr_toggle.add_css_class("pro-chip");
+    hdr_toggle.add_css_class("turnable");
     hdr_toggle.set_tooltip_text(Some("Merge a burst to keep highlights and shadows"));
     hdr_toggle.set_visible(false);
-    top_bar.prepend(&hdr_toggle);
     let burst_label = gtk::Label::new(None);
     let burst_spinner = gtk::Spinner::new();
     burst_spinner.set_spinning(true);
@@ -674,7 +684,7 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 10);
     controls.add_css_class("omacam-controls");
     controls.set_vexpand(false);
-    // Night / Photo / Video / QR.
+    // QR / Photo / Night / Video.
     let mode_night = gtk::ToggleButton::with_label("Night");
     mode_night.set_tooltip_text(Some("A burst merged into one clean photo: hold still"));
     let mode_photo = gtk::ToggleButton::with_label("Photo");
@@ -688,10 +698,10 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     mode_box.set_homogeneous(true);
     mode_box.add_css_class("mode-switch");
-    mode_box.append(&mode_night);
-    mode_box.append(&mode_photo);
-    mode_box.append(&mode_video);
     mode_box.append(&mode_qr);
+    mode_box.append(&mode_photo);
+    mode_box.append(&mode_night);
+    mode_box.append(&mode_video);
     if omacam_record::init().is_err() {
         mode_video.set_sensitive(false);
         mode_video.set_tooltip_text(Some("GStreamer didn't start"));
@@ -798,6 +808,7 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         fps_toggle: fps_toggle.clone(),
         setting_fps: Cell::new(false),
         hdr_toggle: hdr_toggle.clone(),
+        pro_hdr,
         setting_hdr: Cell::new(false),
         burst_chip,
         burst_label,
@@ -899,7 +910,6 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         app.lock_chip.upcast_ref(),
         app.low_light_chip.upcast_ref(),
         app.fps_toggle.upcast_ref(),
-        app.hdr_toggle.upcast_ref(),
         app.burst_chip.upcast_ref(),
         app.zoom_indicator.upcast_ref(),
         app.status_box.upcast_ref(),
@@ -1930,12 +1940,10 @@ impl App {
         // Night and QR have no manual values.
         self.pro_toggle
             .set_visible(!self.mode_night.is_active() && !self.mode_qr.is_active());
-        self.hdr_toggle.set_visible(
-            !video_mode
-                && !self.mode_night.is_active()
-                && !self.mode_qr.is_active()
-                && !self.pro_toggle.is_active(),
-        );
+        let photo = !video_mode && !self.mode_night.is_active() && !self.mode_qr.is_active();
+        self.hdr_toggle.set_visible(photo);
+        self.pro_hdr
+            .set_visible(photo && self.settings.borrow().hdr);
         let hdr = self.settings.borrow().hdr;
         if self.hdr_toggle.is_active() != hdr {
             self.setting_hdr.set(true);
@@ -3015,6 +3023,7 @@ impl App {
                     a.pro_action(action);
                 }
             });
+            panel.add_toggle(&self.hdr_toggle);
             self.picture_bottom.prepend(&panel.root);
             *self.pro_panel.borrow_mut() = Some(panel);
         }

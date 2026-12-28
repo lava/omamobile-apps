@@ -53,6 +53,7 @@ window.omacam button { font-family: monospace; }
   color: var(--window-fg-color); font-weight: bold; font-size: 12px;
   border: 1px solid transparent; box-shadow: none;
 }
+.pro-note { font-size: 9px; color: var(--accent-bg-color); }
 .top-button:checked { color: var(--accent-bg-color); border-color: var(--accent-bg-color); }
 
 .rec-timer {
