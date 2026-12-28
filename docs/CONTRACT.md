@@ -83,11 +83,15 @@ or `{type:"done",error:{...}}` when nothing could start.
 2. A cross-filesystem move deletes a source only after its copy is complete
    and synced. Cancel or failure leaves each source whole; a half-written
    destination file is removed (write to a temporary name, then rename).
-3. `replace` keeps the old one until the new one is in place.
+3. `replace` keeps the old one until the new one is in place, then moves it to
+   the trash. Where that is not possible (a drive without a trash, no space
+   left) it is deleted. "Replace all" never replaces what the same job put
+   there: those are kept both.
 4. Never follow a symlink when deleting, trashing or recursing; copy links as links.
 5. Refuse: a folder into itself, `/`, home itself, a mount point, `trash:` as a destination.
 6. Undo never destroys data made since: undoing a copy trashes the copies;
-   undoing a move or rename uses no-replace.
+   undoing a move or rename uses no-replace. What was replaced comes back from
+   the trash; a copy whose predecessor is gone for good stays where it is.
 7. delete and empty_trash exist only behind `confirmed`, and are not undoable.
 
 ## 2. What C++ gives QML

@@ -7,7 +7,7 @@ use crate::error::{Code, Error, Res};
 use crate::ids::{self, label};
 use crate::job::Job;
 use crate::sys::Dir;
-use crate::transfer::{in_sandbox, Done, Guard, Item, Outcome, Placed, Spot, Transfer};
+use crate::transfer::{in_sandbox, Done, Guard, Item, Outcome, Placed, Replaced, Spot, Transfer};
 use crate::trash::{self, Trashed};
 use crate::tree::Totals;
 use crate::util::lock;
@@ -50,8 +50,10 @@ fn push(record: Record) -> bool {
     true
 }
 
-/// Remembers new items. False when there is nothing to undo.
-pub fn made(verb: &str, items: Vec<Placed>) -> bool {
+/// Remembers new items. False when there is nothing to undo. An item whose
+/// predecessor is gone for good is not taken away: neither would be left.
+pub fn made(verb: &str, mut items: Vec<Placed>) -> bool {
+    items.retain(|p| !matches!(p.replaced, Replaced::Gone));
     items
         .first()
         .map(|p| ids::name_label(&p.to))
@@ -94,7 +96,11 @@ pub fn info() -> Value {
 /// Checks that the item is still the one that was put there.
 fn same(p: &Placed) -> Res<Item> {
     let item = Item::open(&p.to)?;
-    if item.stat()?.id() != p.id {
+    let now = item
+        .dir
+        .ident(&item.name)
+        .map_err(|e| Error::io(&e, &label(&item.name)))?;
+    if now != p.id {
         return Err(Error::new(
             Code::NotFound,
             format!(
@@ -127,8 +133,18 @@ fn move_back(t: &mut Transfer, p: &Placed) -> Res<bool> {
         name,
         path: &p.from,
     };
-    t.run_top(&item, dst, one)
-        .map(|d| matches!(d, Done::Placed))
+    if !matches!(t.run_top(&item, dst, one)?, Done::Placed) {
+        return Ok(false);
+    }
+    match &p.replaced {
+        // Emptied since: then there is only this one to put back.
+        Replaced::Kept(old) if trash::still_there(old).is_ok() => put_back(t, old),
+        _ => Ok(true),
+    }
+}
+
+fn put_back(t: &mut Transfer, old: &Trashed) -> Res<bool> {
+    trash::restore_one(t, old).map(|d| matches!(d, Done::Placed))
 }
 
 /// Works through `items` last first; what a cancel leaves over is returned.
@@ -166,9 +182,15 @@ pub fn run(job: &Job) -> Res<Value> {
                 |p| {
                     t.progress.add(0, 0, &base(&p.to))?;
                     same(p)?;
+                    if let Replaced::Kept(old) = &p.replaced {
+                        trash::still_there(old)?;
+                    }
                     trash::trash_one(&guard, &p.to)?;
                     t.progress.done.1 += 1;
-                    Ok(true)
+                    match &p.replaced {
+                        Replaced::Kept(old) => put_back(&mut t, old),
+                        _ => Ok(true),
+                    }
                 },
             ))
         }
@@ -188,16 +210,8 @@ pub fn run(job: &Job) -> Res<Value> {
                 items,
                 |i| i.label().into(),
                 |i| {
-                    // The trash may have been emptied and the name used again.
-                    let same = trash::find(&i.path())
-                        .is_some_and(|n| n.original == i.original && n.deleted == i.deleted);
-                    if !same {
-                        return Err(Error::new(
-                            Code::NotFound,
-                            format!("“{}” is no longer in the trash.", i.label()),
-                        ));
-                    }
-                    trash::restore_one(&mut t, i).map(|d| matches!(d, Done::Placed))
+                    trash::still_there(i)?;
+                    put_back(&mut t, i)
                 },
             ))
         }

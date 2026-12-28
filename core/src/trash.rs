@@ -11,8 +11,10 @@
 use crate::error::{Code, Error, Res};
 use crate::ids::{self, label};
 use crate::job::Job;
-use crate::sys::{self, Dir};
-use crate::transfer::{clip, confirmed, paths, Done, Guard, Item, Outcome, Spot, Transfer};
+use crate::sys::{self, Dir, Stat};
+use crate::transfer::{
+    clip, confirmed, outermost, paths, Done, Guard, Item, Outcome, Spot, Transfer,
+};
 use crate::tree::{self, Progress, Totals};
 use crate::{undo, util};
 use serde_json::Value;
@@ -309,7 +311,8 @@ impl TrashDir {
         }
     }
 
-    /// Moves an item in. `Err(EXDEV)` when it is on another filesystem.
+    /// Moves an item in, recorded as coming from `real`. `Err(EXDEV)` when it
+    /// is on another filesystem.
     fn take(&self, item: &Item, real: &Path) -> io::Result<Trashed> {
         let shown = match &self.top {
             Some(top) => real.strip_prefix(top).unwrap_or(real),
@@ -320,9 +323,10 @@ impl TrashDir {
             ids::encode(shown),
             local_time()
         );
+        let called = real.file_name().unwrap_or(&item.name).as_bytes();
         for n in 1..100_000u32 {
             // Leaves room for ".trashinfo", which makes the name longer.
-            let base = OsStr::from_bytes(clip(item.name.as_bytes(), 255 - INFO.len() - 8));
+            let base = OsStr::from_bytes(clip(called, 255 - INFO.len() - 8));
             let name = crate::transfer::numbered(base, n);
             let info = info_name(&name);
             if self.files.try_stat(&name)?.is_some() {
@@ -364,9 +368,32 @@ pub fn trash_one(guard: &Guard, path: &Path) -> Res<Trashed> {
             "“{shown}” is in the trash already."
         )));
     }
+    store(&item, &st, &real)
+}
+
+/// Keeps an item that was just replaced. It now has a name of our making, but
+/// is recorded as what it was: `was`, in a folder of the same drive.
+pub fn keep_replaced(dir: &Dir, name: &OsStr, was: &Path) -> Res<Trashed> {
+    let fail = |e: io::Error| Error::io(&e, &ids::name_label(was));
+    let folder = was.parent().unwrap_or(Path::new("/"));
+    let real = std::fs::canonicalize(folder)
+        .map_err(fail)?
+        .join(was.file_name().unwrap_or_default());
+    let item = Item {
+        dir: dir.try_clone().map_err(fail)?,
+        name: name.to_os_string(),
+        path: was.with_file_name(name),
+    };
+    let st = item.stat()?;
+    store(&item, &st, &real)
+}
+
+fn store(item: &Item, st: &Stat, real: &Path) -> Res<Trashed> {
+    let shown = ids::name_label(real);
+    let fail = |e: io::Error| Error::io(&e, &shown);
     if let Ok(t) = home_trash(true) {
         if t.files.stat_self().is_ok_and(|s| s.dev == st.dev) {
-            match t.take(&item, &real) {
+            match t.take(item, real) {
                 Err(e) if sys::is_errno(&e, &[libc::EXDEV]) => {}
                 r => return r.map_err(fail),
             }
@@ -377,7 +404,7 @@ pub fn trash_one(guard: &Guard, path: &Path) -> Res<Trashed> {
             "“{shown}” is on a drive without a trash; it can only be deleted for good."
         ))
     };
-    let top = top_of(&folder).ok_or_else(no_trash)?;
+    let top = top_of(real.parent().unwrap_or(Path::new("/"))).ok_or_else(no_trash)?;
     let t = drive_trash(&top, true).map_err(|e| {
         if sys::is_errno(&e, &[libc::EROFS, libc::ENOSPC]) {
             fail(e)
@@ -385,7 +412,7 @@ pub fn trash_one(guard: &Guard, path: &Path) -> Res<Trashed> {
             no_trash()
         }
     })?;
-    match t.take(&item, &real) {
+    match t.take(item, real) {
         Err(e) if sys::is_errno(&e, &[libc::EXDEV]) => Err(no_trash()),
         r => r.map_err(fail),
     }
@@ -398,6 +425,19 @@ pub fn forget(root: &Path, name: &OsStr) {
             let _ = t.info.unlink(&info_name(name));
         }
     }
+}
+
+/// Whether the item is still in the trash. The trash may have been emptied
+/// and the name used again.
+pub fn still_there(item: &Trashed) -> Res<()> {
+    if find(&item.path()).is_some_and(|n| n.original == item.original && n.deleted == item.deleted)
+    {
+        return Ok(());
+    }
+    Err(Error::new(
+        Code::NotFound,
+        format!("“{}” is no longer in the trash.", item.label()),
+    ))
 }
 
 /// Everything in every trash. Items without a record are listed too, or they
@@ -423,7 +463,7 @@ pub fn find(path: &Path) -> Option<Trashed> {
 }
 
 pub fn run_trash(job: &Job, req: &Value) -> Res<Value> {
-    let paths = paths(req)?;
+    let paths = outermost(paths(req)?);
     let guard = Guard::new();
     let mut progress = Progress::new(job);
     progress.total.1 = paths.len() as u64;
@@ -551,6 +591,9 @@ pub fn run_empty(job: &Job, req: &Value) -> Res<Value> {
     let mut items = Vec::new();
     for t in &dirs {
         for name in t.files.names().unwrap_or_default() {
+            let Ok(ident) = t.files.ident(&name) else {
+                continue;
+            };
             let size = match tree::measure(&t.files, &name, &HashSet::new(), &mut |_| job.check()) {
                 Ok(s) => s,
                 Err(e) => {
@@ -560,10 +603,28 @@ pub fn run_empty(job: &Job, req: &Value) -> Res<Value> {
             };
             progress.total.0 += size.bytes;
             progress.total.1 += size.files;
-            items.push((t, name, size.mount));
+            items.push((t, name, ident, size.mount));
         }
     }
-    for (t, name, mount) in items {
+    for (t, name, ident, mount) in items {
+        // Reported first: that can take a while, and the check is about now.
+        if let Err(e) = progress.add(0, 0, &name) {
+            out.note(&name, Err(e));
+            return Ok(out.json());
+        }
+        // Restored meanwhile, and perhaps something else trashed by that name.
+        match t.files.ident(&name) {
+            Ok(now) if now == ident => {}
+            Ok(_) => {
+                let e = "was put into the trash meanwhile and is still there.";
+                out.fail(
+                    &name,
+                    Error::new(Code::Io, format!("“{}” {e}", label(&name))),
+                );
+                continue;
+            }
+            Err(_) => continue,
+        }
         let r = if mount {
             Err(tree::mounted(&name))
         } else {

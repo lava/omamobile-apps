@@ -6,10 +6,11 @@
 use crate::error::{Code, Error, Res};
 use crate::ids::{self, label};
 use crate::job::{Action, Job};
-use crate::sys::{self, Dir, Stat};
+use crate::sys::{self, Dir, Ident, Stat};
 use crate::testing;
+use crate::trash::{self, Trashed};
 use crate::tree::{self, Progress, Totals};
-use crate::{trash, undo, util};
+use crate::{undo, util};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -174,7 +175,17 @@ pub enum Done {
 pub struct Placed {
     pub from: PathBuf,
     pub to: PathBuf,
-    pub id: (u64, u64),
+    pub id: Ident,
+    pub replaced: Replaced,
+}
+
+/// What became of the item that was in the way.
+#[derive(Clone)]
+pub enum Replaced {
+    Nothing,
+    Kept(Trashed),
+    /// It could not be put into the trash and was deleted.
+    Gone,
 }
 
 pub struct Transfer<'a> {
@@ -184,6 +195,10 @@ pub struct Transfer<'a> {
     guard: &'a Guard,
     moving: bool,
     policy: Policy,
+    /// What this job put in place itself.
+    mine: HashSet<(u64, u64)>,
+    /// The folder the user chose, as long as there is only one.
+    dest: Option<(PathBuf, (u64, u64))>,
 }
 
 enum Target {
@@ -220,7 +235,33 @@ impl<'a> Transfer<'a> {
                 fail: !may_ask,
                 ..Policy::default()
             },
+            mine: HashSet::new(),
+            dest: None,
         }
+    }
+
+    /// The open folder stays usable when it is moved, also into the trash.
+    /// What is put there then would be thrown away with it.
+    fn dest_there(&self) -> Res<()> {
+        let Some((path, id)) = &self.dest else {
+            return Ok(());
+        };
+        match Dir::open(path).and_then(|d| d.stat_self()) {
+            Ok(s) if s.id() == *id => Ok(()),
+            _ => Err(Error::new(
+                Code::NotFound,
+                format!("The folder “{}” is no longer there.", ids::name_label(path)),
+            )),
+        }
+    }
+
+    /// Whether an existing target came from this very job.
+    fn is_mine(&self, dir: &Dir, there: &Stat) -> bool {
+        !self.mine.is_empty()
+            && (self.mine.contains(&there.id())
+                || dir
+                    .ancestry()
+                    .is_ok_and(|up| up.iter().any(|id| self.mine.contains(id))))
     }
 
     /// Copies or moves one item. `depth` is 0 for what the user picked.
@@ -284,7 +325,7 @@ impl<'a> Transfer<'a> {
                 (Some(_), _) if own_folder => Some(Action::KeepBoth),
                 // An answer holds as long as the item asked about is there.
                 (Some(d), Some((seen, a))) if seen.unchanged(d) => Some(a),
-                (Some(d), _) => Some(self.decide(dst.name, st, d, depth)?),
+                (Some(d), _) => Some(self.decide(dst, st, d, depth)?),
             };
             answered = there.zip(action);
             let target = match answered {
@@ -315,6 +356,8 @@ impl<'a> Transfer<'a> {
                 tree::sync_item(dst.dir, &tmp.name)?;
             }
             testing::before_put();
+            self.dest_there()?;
+            let mut old_at = None;
             let put = match &target {
                 Target::Exact => {
                     sys::rename_noreplace(from_dir, &from_name, dst.dir, dst.name).map(|_| true)
@@ -323,18 +366,21 @@ impl<'a> Transfer<'a> {
                     final_name = n;
                     true
                 }),
-                Target::Replace(old) => replace(from_dir, &from_name, dst, old),
+                Target::Replace(old) => replace(from_dir, &from_name, dst, old).map(|at| {
+                    old_at = at;
+                    old_at.is_some()
+                }),
             };
             match put {
                 Ok(true) => {
                     let copy = staged.take();
-                    // The replaced item, if any, now has the name the new one
-                    // came from, or its own temporary one.
-                    if matches!(target, Target::Replace(_)) {
-                        self.drop_old(from_dir, &from_name, dst.name);
-                    }
+                    let replaced = match old_at {
+                        None => Replaced::Nothing,
+                        Some(Old::Swapped) => self.drop_old(from_dir, &from_name, dst),
+                        Some(Old::Aside(name)) => self.drop_old(dst.dir, &name, dst),
+                    };
                     let to = dst.path.with_file_name(&final_name);
-                    return self.finish(src, dst.dir, &final_name, to, copy);
+                    return self.finish(src, dst.dir, &final_name, to, copy, replaced);
                 }
                 // Taken or changed since it was looked at: look again.
                 Ok(false) => continue,
@@ -372,7 +418,7 @@ impl<'a> Transfer<'a> {
             }
         }
         let tmp = util::temp_name();
-        let mut left_out = Vec::new();
+        let mut remarks = Vec::new();
         let copied = tree::copy(
             src.dir,
             src.name,
@@ -380,7 +426,7 @@ impl<'a> Transfer<'a> {
             &tmp,
             self.moving,
             &mut self.progress,
-            &mut left_out,
+            &mut remarks,
         )
         .and_then(|node| {
             if self.moving {
@@ -401,14 +447,8 @@ impl<'a> Transfer<'a> {
         match copied {
             Ok(copy) => {
                 *staged = Some(copy);
-                for name in left_out {
-                    self.out.fail(
-                        &name,
-                        Error::unsupported(format!(
-                            "“{}” is not a regular file and was left out.",
-                            label(&name)
-                        )),
-                    );
+                for (name, e) in remarks {
+                    self.out.fail(&name, e);
                 }
                 Ok(())
             }
@@ -427,7 +467,11 @@ impl<'a> Transfer<'a> {
         name: &OsStr,
         to: PathBuf,
         copy: Option<Staged>,
+        replaced: Replaced,
     ) -> Res<Done> {
+        if let Ok(st) = dst_dir.stat(name) {
+            self.mine.insert(st.id());
+        }
         if let (true, Some(copy)) = (self.moving, copy) {
             let removed = dst_dir
                 .sync()
@@ -444,17 +488,24 @@ impl<'a> Transfer<'a> {
                 ));
             }
         }
-        if let Ok(st) = dst_dir.stat(name) {
+        if let Ok(id) = dst_dir.ident(name) {
             self.placed.push(Placed {
                 from: src.path.to_path_buf(),
                 to,
-                id: st.id(),
+                id,
+                replaced,
             });
         }
         Ok(Done::Placed)
     }
 
-    fn drop_old(&mut self, dir: &Dir, name: &OsStr, shown: &OsStr) {
+    /// Puts the replaced item, now called `name`, into the trash. Where that
+    /// is not possible it is deleted, as "replace" says.
+    fn drop_old(&mut self, dir: &Dir, name: &OsStr, dst: Spot) -> Replaced {
+        if let Ok(t) = trash::keep_replaced(dir, name, dst.path) {
+            return Replaced::Kept(t);
+        }
+        let shown = dst.name;
         // Not cancellable: the user chose to replace it and it is out of place.
         if let Err(e) = tree::remove(dir, name, false, &mut |_, _, _| Ok(())) {
             self.out.fail(
@@ -469,6 +520,7 @@ impl<'a> Transfer<'a> {
                 ),
             );
         }
+        Replaced::Gone
     }
 
     /// Whether the existing target may be replaced or merged into.
@@ -559,7 +611,8 @@ impl<'a> Transfer<'a> {
         Ok(Done::Merged(clean))
     }
 
-    fn decide(&mut self, name: &OsStr, src: &Stat, dst: &Stat, depth: usize) -> Res<Action> {
+    fn decide(&mut self, at: Spot, src: &Stat, dst: &Stat, depth: usize) -> Res<Action> {
+        let name = at.name;
         if self.policy.fail {
             return Err(Error::new(
                 Code::Exists,
@@ -578,6 +631,11 @@ impl<'a> Transfer<'a> {
             &mut self.policy.files
         };
         if let Some(a) = self.policy.any.or(*slot) {
+            // "Replace all" is about what was there before. Two picked items
+            // of the same name must not replace each other.
+            if a == Action::Replace && self.is_mine(at.dir, dst) {
+                return Ok(Action::KeepBoth);
+            }
             return Ok(a);
         }
         let side = |s: &Stat| {
@@ -670,43 +728,51 @@ pub fn clip(b: &[u8], max: usize) -> &[u8] {
         return b;
     }
     let mut end = max;
-    while end > 0 && b[end] & 0xC0 == 0x80 {
+    // Never more than three back: this may not be UTF-8 at all.
+    while end > max.saturating_sub(4) && b[end] & 0xC0 == 0x80 {
         end -= 1;
     }
     &b[..end]
 }
 
-/// Puts `from` where `dst` is, provided `dst` is still `old`. Afterwards the
-/// old item has the name `from`. Ok(false): it is not `old` any more, and
-/// nothing has changed.
-fn replace(from_dir: &Dir, from: &OsStr, dst: Spot, old: &Stat) -> std::io::Result<bool> {
+/// Where a replaced item is waiting.
+enum Old {
+    /// Under the name the new one came from.
+    Swapped,
+    /// Next to the new one, under this name.
+    Aside(OsString),
+}
+
+/// Puts `from` where `dst` is, provided `dst` is still `old`, and says where
+/// the old item went. Ok(None): it is not `old` any more, and nothing has
+/// changed.
+fn replace(from_dir: &Dir, from: &OsStr, dst: Spot, old: &Stat) -> std::io::Result<Option<Old>> {
     let still = |d: &Dir, n: &OsStr| d.stat(n).is_ok_and(|s| s.unchanged(old));
     if !still(dst.dir, dst.name) {
-        return Ok(false);
+        return Ok(None);
     }
     if sys::exchange(from_dir, from, dst.dir, dst.name)? {
         if still(from_dir, from) {
-            return Ok(true);
+            return Ok(Some(Old::Swapped));
         }
         // Something else got there first; it goes back where it was.
         sys::exchange(from_dir, from, dst.dir, dst.name)?;
-        return Ok(false);
+        return Ok(None);
     }
     // No atomic swap here: set the old one aside, and back if need be.
     let aside = util::temp_name();
     sys::rename_noreplace(dst.dir, dst.name, dst.dir, &aside)?;
-    let put_back = || sys::rename_noreplace(dst.dir, &aside, dst.dir, dst.name);
+    // Numbered if the name was taken meanwhile, rather than left hidden.
+    let put_back = || put_unique(dst.dir, &aside, dst.dir, dst.name);
     if !still(dst.dir, &aside) {
         put_back()?;
-        return Ok(false);
+        return Ok(None);
     }
     if let Err(e) = sys::rename_noreplace(from_dir, from, dst.dir, dst.name) {
         put_back()?;
         return Err(e);
     }
-    // Give it the name the caller expects to find it under.
-    sys::rename_noreplace(dst.dir, &aside, from_dir, from)?;
-    Ok(true)
+    Ok(Some(Old::Aside(aside)))
 }
 
 /// Opens a destination folder, refusing the trash.
@@ -752,13 +818,25 @@ pub fn paths(req: &Value) -> Res<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// Leaves out what goes along with a folder that is picked as well: search
+/// results hold both.
+pub fn outermost(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let all: HashSet<PathBuf> = paths.iter().cloned().collect();
+    let inside = |p: &PathBuf| p.ancestors().skip(1).any(|a| all.contains(a));
+    paths.into_iter().filter(|p| !inside(p)).collect()
+}
+
 /// `copy` and `move`.
 pub fn run(job: &Job, req: &Value, moving: bool) -> Res<Value> {
-    let paths = paths(req)?;
+    let mut paths = paths(req)?;
+    if moving {
+        paths = outermost(paths);
+    }
     let (dest, dest_dir) = open_dest(req["dest"].as_str().unwrap_or(""))?;
     let guard = Guard::new();
     let mut t = Transfer::new(job, &guard, moving, true);
     let dest_dev = dest_dir.stat_self().map(|s| s.dev).unwrap_or(0);
+    t.dest = dest_dir.stat_self().ok().map(|s| (dest.clone(), s.id()));
 
     let mut items = Vec::new();
     for p in &paths {
@@ -878,13 +956,14 @@ pub fn create(req: &Value, folder: bool) -> Res<Value> {
     }
     .map_err(|e| Error::create(&e, text))?;
     let path = path.join(name);
-    let id = dir.stat(name).map(|s| s.id()).unwrap_or_default();
+    let id = dir.ident(name).unwrap_or_default();
     let undoable = undo::made(
         "Create",
         vec![Placed {
             from: PathBuf::new(),
             to: path.clone(),
             id,
+            replaced: Replaced::Nothing,
         }],
     );
     Ok(single(&path, undoable))
@@ -926,7 +1005,8 @@ pub fn rename(req: &Value) -> Res<Value> {
         vec![Placed {
             from: path,
             to: to.clone(),
-            id: st.id(),
+            id: item.dir.ident(name).unwrap_or_default(),
+            replaced: Replaced::Nothing,
         }],
     );
     Ok(single(&to, undoable))
@@ -945,7 +1025,7 @@ fn only_case(item: &Item, st: &Stat, name: &OsStr) -> bool {
 /// `delete`: for good.
 pub fn delete(job: &Job, req: &Value) -> Res<Value> {
     confirmed(req)?;
-    let paths = paths(req)?;
+    let paths = outermost(paths(req)?);
     let guard = Guard::new();
     let mut progress = Progress::new(job);
     let mut out = Outcome::default();
@@ -958,13 +1038,14 @@ pub fn delete(job: &Job, req: &Value) -> Res<Value> {
             if t.mount {
                 return Err(tree::mounted(&item.name));
             }
-            Ok(t)
+            let ident = item.dir.ident(&item.name);
+            Ok((t, ident.map_err(|e| Error::io(&e, &label(&item.name)))?))
         });
         match ready {
-            Ok(t) => {
+            Ok((t, ident)) => {
                 progress.total.0 += t.bytes;
                 progress.total.1 += t.files;
-                items.push((p, name));
+                items.push((p, name, ident));
             }
             Err(e) => {
                 if !out.note(name, Err(e)) {
@@ -973,10 +1054,21 @@ pub fn delete(job: &Job, req: &Value) -> Res<Value> {
             }
         }
     }
-    for (path, name) in items {
+    for (path, name, ident) in items {
         let in_trash = trash::root_of(path);
         let r = Item::open(path).and_then(|item| {
             guard.check(&item, &item.stat()?, true)?;
+            // The others may have taken long; the name can be another's now.
+            progress.add(0, 0, name)?;
+            if !item.dir.ident(name).is_ok_and(|now| now == ident) {
+                return Err(Error::new(
+                    Code::Io,
+                    format!(
+                        "“{}” has been replaced since, so it was left alone.",
+                        label(name)
+                    ),
+                ));
+            }
             tree::remove(&item.dir, name, in_trash.is_some(), &mut |b, f, n| {
                 progress.add(b, f, n)
             })

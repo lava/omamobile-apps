@@ -101,12 +101,21 @@ pub fn fstat(fd: RawFd) -> io::Result<Stat> {
     Ok(Stat::from(&s))
 }
 
+/// Which item this is. Inode numbers are used again right after a delete, so
+/// the time of birth, where the drive keeps one, is part of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ident {
+    id: (u64, u64),
+    born: Option<(i64, u32)>,
+}
+
 /// Details only statx gives.
 #[derive(Default)]
 pub struct Extra {
     pub mount_root: Option<bool>,
     pub mount_id: Option<u64>,
     pub created: Option<i64>,
+    born: Option<(i64, u32)>,
 }
 
 fn statx(fd: RawFd, name: &CStr, flags: i32) -> Extra {
@@ -130,6 +139,8 @@ fn statx(fd: RawFd, name: &CStr, flags: i32) -> Extra {
             .then_some(x.stx_attributes & ATTR_MOUNT_ROOT != 0),
         mount_id: (x.stx_mask & MNT_ID != 0).then_some(x.stx_mnt_id),
         created: (x.stx_mask & libc::STATX_BTIME != 0).then_some(x.stx_btime.tv_sec),
+        born: (x.stx_mask & libc::STATX_BTIME != 0)
+            .then_some((x.stx_btime.tv_sec, x.stx_btime.tv_nsec)),
     }
 }
 
@@ -153,6 +164,11 @@ impl Dir {
             r => r?,
         };
         Ok(Dir(unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+
+    /// Another handle on the same folder; works where it cannot be read.
+    pub fn try_clone(&self) -> io::Result<Dir> {
+        Ok(Dir(self.0.try_clone()?))
     }
 
     /// Opens a child folder, never through a link.
@@ -218,6 +234,12 @@ impl Dir {
     /// The item itself, not what a link points at.
     pub fn stat(&self, name: &OsStr) -> io::Result<Stat> {
         self.stat_flags(name, libc::AT_SYMLINK_NOFOLLOW)
+    }
+
+    pub fn ident(&self, name: &OsStr) -> io::Result<Ident> {
+        let id = self.stat(name)?.id();
+        let born = statx(self.fd(), &cstr(name)?, libc::AT_SYMLINK_NOFOLLOW).born;
+        Ok(Ident { id, born })
     }
 
     pub fn stat_follow(&self, name: &OsStr) -> io::Result<Stat> {
@@ -455,24 +477,30 @@ pub fn close(f: File) -> io::Result<()> {
     }
 }
 
-/// Copies the `user.` extended attributes, as far as the target allows.
-pub fn copy_xattrs(from: RawFd, to: RawFd) {
+/// Copies the `user.` extended attributes and the access lists, as far as the
+/// target allows. False when an access list could not be kept: then the group
+/// bits of the mode are its mask, and say nothing about the group.
+pub fn copy_xattrs(from: RawFd, to: RawFd) -> bool {
+    const ACL: &[u8] = b"system.posix_acl_";
     let mut list = vec![0u8; 64 * 1024];
     let n = unsafe { libc::flistxattr(from, list.as_mut_ptr().cast(), list.len()) };
     if n <= 0 {
-        return;
+        return true;
     }
     list.truncate(n as usize);
     let mut value = vec![0u8; 64 * 1024];
-    for name in list.split(|&b| b == 0).filter(|n| n.starts_with(b"user.")) {
+    let mut kept = true;
+    let wanted = |n: &&[u8]| n.starts_with(b"user.") || n.starts_with(ACL);
+    for name in list.split(|&b| b == 0).filter(wanted) {
         let Ok(c) = CString::new(name) else { continue };
         unsafe {
             let n = libc::fgetxattr(from, c.as_ptr(), value.as_mut_ptr().cast(), value.len());
-            if n >= 0 {
-                libc::fsetxattr(to, c.as_ptr(), value.as_ptr().cast(), n as usize, 0);
-            }
+            let set = n >= 0
+                && libc::fsetxattr(to, c.as_ptr(), value.as_ptr().cast(), n as usize, 0) == 0;
+            kept &= set || !name.starts_with(ACL);
         }
     }
+    kept
 }
 
 /// (free for us, total) bytes.

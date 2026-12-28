@@ -197,7 +197,8 @@ fn copy_data(from: &mut File, to: &mut File, adv: &mut dyn FnMut(u64) -> Res<()>
 /// for the caller, who removes the whole unfinished copy.
 ///
 /// `strict` is for moves: anything that cannot be copied faithfully fails.
-/// Otherwise sockets, pipes and devices are left out and listed in `skipped`.
+/// Otherwise sockets, pipes and devices are left out. Those, and files whose
+/// copy cannot be relied on, are listed in `remarks`.
 pub fn copy(
     from: &Dir,
     name: &OsStr,
@@ -205,9 +206,9 @@ pub fn copy(
     to: &OsStr,
     strict: bool,
     progress: &mut Progress,
-    skipped: &mut Vec<OsString>,
+    remarks: &mut Vec<(OsString, Error)>,
 ) -> Res<Node> {
-    copy_level(from, name, into, to, strict, progress, skipped, 0)
+    copy_level(from, name, into, to, strict, progress, remarks, 0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -218,7 +219,7 @@ fn copy_level(
     to: &OsStr,
     strict: bool,
     progress: &mut Progress,
-    skipped: &mut Vec<OsString>,
+    remarks: &mut Vec<(OsString, Error)>,
     depth: usize,
 ) -> Res<Node> {
     let shown = label(name);
@@ -240,16 +241,14 @@ fn copy_level(
         into.mkdir(to, 0o700).map_err(made)?;
         let dst = into.open_dir(to).map_err(made)?;
         for n in names {
-            let known = skipped.len();
-            let kid = copy_level(&src, &n, &dst, &n, strict, progress, skipped, depth + 1)?;
-            if skipped.len() == known || kid.st.is_dir() {
-                node.kids.push(kid);
-            }
+            // Only a strict copy's nodes are used, and that leaves nothing out.
+            let kid = copy_level(&src, &n, &dst, &n, strict, progress, remarks, depth + 1)?;
+            node.kids.push(kid);
         }
-        sys::copy_xattrs(src.fd(), dst.fd());
+        let acl = sys::copy_xattrs(src.fd(), dst.fd());
         // Last, or a read-only folder could not have been filled. Drives
         // without permissions refuse this, which loses nothing.
-        let _ = sys::set_mode(dst.fd(), st.mode & 0o1777);
+        let _ = sys::set_mode(dst.fd(), st.mode & if acl { 0o1777 } else { 0o1707 });
         let _ = into.set_times(to, &st);
     } else if st.is_link() {
         let target = from.read_link(name).map_err(read)?;
@@ -278,10 +277,21 @@ fn copy_level(
                 format!("“{shown}” was being changed by another program."),
             ));
         }
+        if !before.unchanged(&after) && after.size <= before.size {
+            remarks.push((
+                name.to_os_string(),
+                Error::new(
+                    Code::Io,
+                    format!(
+                        "“{shown}” was being changed while it was copied; the copy may be damaged."
+                    ),
+                ),
+            ));
+        }
         node.st = after;
-        sys::copy_xattrs(src.as_raw_fd(), dst.as_raw_fd());
+        let acl = sys::copy_xattrs(src.as_raw_fd(), dst.as_raw_fd());
         // Without setuid and setgid: the copy is ours, not the owner's.
-        let _ = sys::set_mode(dst.as_raw_fd(), st.mode & 0o777);
+        let _ = sys::set_mode(dst.as_raw_fd(), st.mode & if acl { 0o777 } else { 0o707 });
         sys::set_file_times(&dst, &after);
         sys::close(dst).map_err(made)?;
         progress.add(0, 1, name)?;
@@ -291,7 +301,10 @@ fn copy_level(
                 "“{shown}” is not a regular file and cannot be copied."
             )));
         }
-        skipped.push(name.to_os_string());
+        remarks.push((
+            name.to_os_string(),
+            Error::unsupported(format!("“{shown}” is not a regular file and was left out.")),
+        ));
         progress.add(0, 1, name)?;
     }
     Ok(node)

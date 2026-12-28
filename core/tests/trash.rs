@@ -159,9 +159,19 @@ fn restore_onto_an_existing_name_asks() {
     assert_eq!(read(&d.join("f (2).txt")), "old");
     assert_ok(&run_answering(restore(&again()), &[ans("replace")]), 1);
     assert_eq!(read(&d.join("f.txt")), "old");
-    assert!(list("trash:", json!({})).is_empty());
+    // The replaced one took its place in the trash.
+    let rows = list("trash:", json!({}));
+    assert_eq!(row_names(&rows), ["f.txt"]);
+    assert_eq!(
+        rows[0]["origin"],
+        format!("~/{}", d.file_name().unwrap().to_str().unwrap())
+    );
     let t = e.home.join(".local/share/Trash");
-    assert!(names(&t.join("files")).is_empty() && names(&t.join("info")).is_empty());
+    assert_eq!(
+        (names(&t.join("files")).len(), names(&t.join("info")).len()),
+        (1, 1)
+    );
+    empty(e);
 
     // Folders can be merged; what is skipped stays in the trash.
     write(&d.join("dir/both"), "old");

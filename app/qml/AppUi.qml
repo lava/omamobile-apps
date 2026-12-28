@@ -89,7 +89,7 @@ FocusScope {
     function confirm(title, message, accept, action) { show("confirm", { title: title, message: message, accept: accept, action: action }) }
     // Here and not in the menu: what a closed sheet leaves behind can no longer reach `app`.
     function confirmEmpty() {
-        confirm(qsTr("Empty the trash?"), qsTr("Everything in it is deleted for ever. This cannot be undone."), qsTr("Empty the trash"), () => app.emptyTrash())
+        confirm(qsTr("Empty the trash?"), qsTr("Everything in it is deleted for ever, also in the trash of connected drives. This cannot be undone."), qsTr("Empty the trash"), () => app.emptyTrash())
     }
     function answer(action, all) { answered = true; app.answer(action, all); calm.restart() }
     // Right after a sheet closes or a folder opens, a second tap belongs to what was there before.
