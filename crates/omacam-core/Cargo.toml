@@ -14,3 +14,8 @@ serde.workspace = true
 toml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+rqrr = { version = "0.11", default-features = false }
+url = "2"
+
+[dev-dependencies]
+qrcode = { version = "0.15", default-features = false }

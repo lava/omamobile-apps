@@ -11,6 +11,7 @@
 //! - [`capture`]: the still-capture sequence.
 //! - [`lowlight`]: the low-light fallback from the telephoto to the main.
 //! - [`exposure`]: carrying exposure from one camera to the next.
+//! - [`qr`]: QR codes in the preview, and what a tap on one may do.
 //! - [`stabilize`]: video stabilization from the gyroscope.
 //! - [`controller`]: ties them together; the UI feeds it input and backend
 //!   events and sends the commands it returns to the backend.
@@ -25,6 +26,7 @@ pub mod framing;
 pub mod lens;
 pub mod lowlight;
 pub mod orientation;
+pub mod qr;
 pub mod stabilize;
 pub mod switch;
 pub mod zoom;

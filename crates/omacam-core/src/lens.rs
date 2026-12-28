@@ -214,6 +214,9 @@ pub const TEGU: &str = include_str!("../../../data/tegu.toml");
 /// The built-in table for the Pixel 9 Pro XL.
 pub const KOMODO: &str = include_str!("../../../data/komodo.toml");
 
+/// The built-in table for the Pixel 6a.
+pub const BLUEJAY: &str = include_str!("../../../data/bluejay.toml");
+
 /// Highest zoom when the table doesn't say.
 pub const DEFAULT_MAX_ZOOM: f64 = 8.0;
 /// ISO at gain 1 when the table doesn't say: phone sensors are about
@@ -308,6 +311,10 @@ impl TableSpec {
         TableSpec::parse(KOMODO).expect("built-in lens table parses")
     }
 
+    pub fn bluejay() -> TableSpec {
+        TableSpec::parse(BLUEJAY).expect("built-in lens table parses")
+    }
+
     /// The built-in table for the device whose device-tree `compatible`
     /// strings are given (the Pixel 7 Pro's when none matches).
     pub fn builtin(compatible: &[&str]) -> TableSpec {
@@ -315,6 +322,8 @@ impl TableSpec {
             TableSpec::komodo()
         } else if compatible.contains(&"google,zumapro-tegu") {
             TableSpec::tegu()
+        } else if compatible.contains(&"google,gs101-bluejay") {
+            TableSpec::bluejay()
         } else {
             TableSpec::cheetah()
         }
@@ -529,6 +538,39 @@ mod tests {
         assert_eq!(t.lenses().len(), 3);
         for role in [Role::Main, Role::Ultrawide, Role::Front] {
             assert!(t.by_role(role).is_some(), "{role:?}");
+        }
+    }
+
+    #[test]
+    fn bluejay_table_matches_its_three_cameras() {
+        let cam = |id: &str, location| CameraInfo {
+            id: id.into(),
+            location,
+            rotation: 270,
+            model: "sensor".into(),
+            autofocus: id.ends_with("@10"),
+            ..CameraInfo::default()
+        };
+        let cams = vec![
+            cam(
+                "/base/soc@0/usi@109000c0/i2c@10900000/camera-sensor@10",
+                Location::Back,
+            ),
+            cam(
+                "/base/soc@0/usi@109200c0/i2c@10920000/camera-sensor@1a",
+                Location::Back,
+            ),
+            cam(
+                "/base/soc@0/usi@109100c0/i2c@10910000/camera-sensor@1a",
+                Location::Front,
+            ),
+        ];
+        let t = TableSpec::builtin(&["google,gs101-bluejay", "google,gs101"]).resolve(&cams);
+        assert_eq!(t.lenses().len(), 3);
+        for role in [Role::Main, Role::Ultrawide, Role::Front] {
+            let lens = t.by_role(role).map(|i| t.get(i)).expect("in the table");
+            assert_eq!(lens.rotation, 270, "{role:?}");
+            assert_eq!(lens.coverage, (1.0, 1.0), "{role:?}");
         }
     }
 
