@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Build on the machine that will run it: the Rust core, then the Qt app into
+# build/omagallery. Needs cargo, qmake6, g++ and make, and the checkouts of
+# omakit and omafiles next to this one.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+target=${CARGO_TARGET_DIR:-"$root/core/target"}
+cargo build --release --locked ${OMAGALLERY_CARGO_FLAGS:-} --manifest-path "$root/core/Cargo.toml" --target-dir "$target"
+mkdir -p "$root/build"
+cd "$root/build"
+qmake6 "OMAGALLERY_CORE=$target/release/libomagallery_core.a" "$root/omagallery.pro"
+make -j"${OMAGALLERY_JOBS:-2}"

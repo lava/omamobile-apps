@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Gallery
+GenericName=Photos
+Comment=Look at your photos, made for touch
+Exec=omagallery %u
+Icon=org.omamobile.Gallery
+Categories=Graphics;Viewer;Photography;
+MimeType=image/jpeg;image/png;image/webp;image/gif;image/bmp;image/tiff;image/heif;image/heic;image/avif;image/jxl;video/mp4;video/quicktime;video/x-matroska;video/webm;video/3gpp;video/x-msvideo;video/ogg;video/mpeg;
+Keywords=photo;picture;image;album;camera;screenshot;video;
+StartupNotify=true
+StartupWMClass=org.omamobile.Gallery
+SingleMainWindow=true

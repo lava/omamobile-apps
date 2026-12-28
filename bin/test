@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build and run all tests on this machine, offscreen, in a home folder made
+# for it. Needs Qt 6 with its tests module; QMAKE says which.
+#   bin/test [interface | whole | shots | program]...     everything by default
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+qmake=${QMAKE:-qmake6} jobs=${OMAGALLERY_JOBS:-4} out=${OMAGALLERY_BUILD:-$root/build/native}
+[ $# -gt 0 ] || set -- interface whole shots program
+nice cargo build --release --locked -j "$jobs" --manifest-path "$root/core/Cargo.toml"
+make_in() { mkdir -p "$out/$1"; (cd "$out/$1"; "$qmake" "OMAGALLERY_CORE=$root/core/target/release/libomagallery_core.a" "$root/$2" > /dev/null; nice make -s -j"$jobs"); }
+clean() { # COMMAND... in an empty home that goes away
+    local h code=0
+    h=$(mktemp -d /tmp/omagallery.XXXXXXXX)
+    mkdir -p -m 700 "$h"/{run,tmp,.config,.cache} "$h"/.local/{share,state}
+    (cd "$h"; env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$h" TMPDIR="$h/tmp" XDG_RUNTIME_DIR="$h/run" XDG_CONFIG_HOME="$h/.config" \
+        XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" XDG_CACHE_HOME="$h/.cache" XDG_DATA_DIRS=/usr/share \
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software OMAGALLERY_SHOTS="$root/build/shots" "$@") || code=$?
+    case "$h" in /tmp/omagallery.*) rm -rf -- "$h" ;; esac
+    return $code
+}
+bad=0
+ui=("$out/qml/qml_tests" -import "$root/../omakit/qml" -input)
+for part; do
+    case "$part" in
+        interface) make_in qml tests/qml/qml_tests.pro
+            for f in ${ONLY:-"$root"/tests/qml/tst_*.qml}; do clean timeout 600 "${ui[@]}" "$f" || bad=1; done ;;
+        shots) make_in qml tests/qml/qml_tests.pro; mkdir -p "$root/build/shots"; clean timeout 600 "${ui[@]}" "$root/tests/qml/shots.qml" || bad=1 ;;
+        whole) make_in whole tests/app/app_tests.pro; clean timeout 600 "$out/whole/app_tests" || bad=1 ;;
+        program) make_in app omagallery.pro; clean timeout 120 dbus-run-session -- bash "$root/tests/app/program.sh" "$out/app/omagallery" || bad=1 ;;
+        *) sed -n 3,6p "$0"; exit 2 ;;
+    esac
+done
+[ $bad = 0 ] && echo "All passed" || { echo "Something failed"; exit 1; }
