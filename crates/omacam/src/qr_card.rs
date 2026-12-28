@@ -24,6 +24,8 @@ pub struct QrCard {
     copy: gtk::Button,
     buttons: gtk::Box,
     payload: RefCell<Option<Payload>>,
+    /// What the code on the card says, word for word.
+    text: RefCell<Option<String>>,
     /// Counts what was shown, so that a late answer finds its own card.
     turn: Cell<u32>,
     joining: Cell<bool>,
@@ -84,6 +86,7 @@ impl QrCard {
             copy,
             buttons,
             payload: RefCell::new(None),
+            text: RefCell::new(None),
             turn: Cell::new(0),
             joining: Cell::new(false),
             say: Box::new(say),
@@ -108,7 +111,13 @@ impl QrCard {
         self.joining.get()
     }
 
+    /// The code on the card, while there is one.
+    pub fn text(&self) -> Option<String> {
+        self.text.borrow().clone()
+    }
+
     pub fn hide(&self) {
+        self.text.replace(None);
         self.root.set_visible(false);
         self.payload.replace(None);
         self.turn.set(self.turn.get() + 1);
@@ -147,6 +156,7 @@ impl QrCard {
         let nothing = matches!(&payload, Payload::Wifi(w) if w.password.is_empty());
         self.copy.set_visible(!nothing);
         self.payload.replace(Some(payload));
+        self.text.replace(Some(text.to_string()));
         self.turn.set(self.turn.get() + 1);
         self.root.set_visible(true);
         self.buttons.set_sensitive(false);

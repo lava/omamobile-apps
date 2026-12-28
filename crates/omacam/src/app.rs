@@ -261,6 +261,9 @@ struct App {
     mode_night: gtk::ToggleButton,
     mode_photo: gtk::ToggleButton,
     mode_video: gtk::ToggleButton,
+    mode_qr: gtk::ToggleButton,
+    /// "Point at a QR code", until there is a card.
+    qr_hint: gtk::Label,
     mode_box: gtk::Box,
     gear: gtk::Button,
     rec_label: gtk::Label,
@@ -674,13 +677,16 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 10);
     controls.add_css_class("omacam-controls");
     controls.set_vexpand(false);
-    // Night / Photo / Video.
+    // Night / Photo / Video / QR.
     let mode_night = gtk::ToggleButton::with_label("Night");
     mode_night.set_tooltip_text(Some("A burst merged into one clean photo: hold still"));
     let mode_photo = gtk::ToggleButton::with_label("Photo");
     let mode_video = gtk::ToggleButton::with_label("Video");
     mode_night.set_group(Some(&mode_photo));
     mode_video.set_group(Some(&mode_photo));
+    let mode_qr = gtk::ToggleButton::with_label("QR");
+    mode_qr.set_tooltip_text(Some("Read QR codes"));
+    mode_qr.set_group(Some(&mode_photo));
     mode_photo.set_active(true);
     let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     mode_box.set_homogeneous(true);
@@ -688,6 +694,7 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     mode_box.append(&mode_night);
     mode_box.append(&mode_photo);
     mode_box.append(&mode_video);
+    mode_box.append(&mode_qr);
     let pro_toggle = gtk::ToggleButton::with_label("Pro");
     pro_toggle.set_tooltip_text(Some("Shutter, ISO, white balance and focus"));
     mode_box.append(&pro_toggle);
@@ -719,6 +726,13 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
     let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
     bottom.set_valign(gtk::Align::End);
     bottom.append(&picture_bottom);
+    let qr_hint = gtk::Label::new(Some("Point at a QR code"));
+    qr_hint.add_css_class("note-chip");
+    qr_hint.set_halign(gtk::Align::Center);
+    qr_hint.set_margin_bottom(16);
+    qr_hint.set_can_target(false);
+    qr_hint.set_visible(false);
+    bottom.append(&qr_hint);
     bottom.append(&qr_card.root);
     bottom.append(&controls);
     overlay.add_overlay(&bottom);
@@ -808,6 +822,8 @@ fn build(gtk_app: &adw::Application, cli: Cli) {
         mode_night,
         mode_photo,
         mode_video,
+        mode_qr,
+        qr_hint,
         mode_box,
         gear: gear.clone(),
         rec_label,
@@ -991,6 +1007,7 @@ async fn run_script(app: Rc<App>, steps: Vec<crate::script::Step>) {
             Step::Mode(m) => match m.as_str() {
                 "video" => app.mode_video.set_active(true),
                 "night" => app.mode_night.set_active(true),
+                "qr" => app.mode_qr.set_active(true),
                 _ => app.mode_photo.set_active(true),
             },
             Step::Hdr(on) => app.hdr_toggle.set_active(on),
@@ -1464,12 +1481,8 @@ impl App {
 
     /// Whether the preview is searched for QR codes now.
     fn scanning(&self) -> bool {
-        self.settings.borrow().qr_codes
+        self.mode_qr.is_active()
             && !self.suspended.get()
-            && self.recording.borrow().is_none()
-            && self.countdown.borrow().is_none()
-            && self.merging.get().is_none()
-            && self.mode_photo.is_active()
             && self
                 .controller
                 .borrow()
@@ -1513,18 +1526,28 @@ impl App {
         let found = found
             .filter(|_| self.scanning() && self.shown_camera.borrow().as_deref() == Some(camera))
             .and_then(|f| self.on_picture(camera, f));
-        let changed = self.qr.borrow_mut().update(found, Instant::now());
-        if changed {
+        let now = Instant::now();
+        // With several codes in view, the one on the card stays.
+        if let (Some(f), Some(shown)) = (&found, self.qr_card.text()) {
+            let qr = self.qr.borrow();
+            if f.text != shown && qr.current().is_some_and(|c| c.text == shown) && qr.in_view(now) {
+                return;
+            }
+        }
+        if self.qr.borrow_mut().update(found, now) {
             let text = self.qr.borrow().current().map(|f| f.text.clone());
             match text {
-                Some(t) if self.qr_closed.borrow().as_ref() == Some(&t) => self.qr_card.hide(),
-                Some(t) => {
-                    self.qr_closed.take();
-                    self.qr_card.show(&t);
-                }
+                // Out of view: the card stays until it's closed, another
+                // code comes or the mode ends.
                 None => {
                     self.qr_closed.take();
-                    self.qr_card.hide();
+                }
+                Some(t) if self.qr_closed.borrow().as_ref() == Some(&t) => {}
+                Some(t) => {
+                    self.qr_closed.take();
+                    if self.qr_card.text().as_ref() != Some(&t) {
+                        self.qr_card.show(&t);
+                    }
                 }
             }
         }
@@ -1748,7 +1771,10 @@ impl App {
             self.shutter.remove_css_class("busy");
         }
         self.shutter.set_sensitive(
-            !view.capturing && self.merging.get().is_none() && (!view.switching || view.recording),
+            !self.mode_qr.is_active()
+                && (!view.capturing
+                    && self.merging.get().is_none()
+                    && (!view.switching || view.recording)),
         );
         let video = view.mode == omacam_core::controller::Mode::Video;
         if video {
@@ -1857,14 +1883,16 @@ impl App {
             None
         };
         // Elsewhere nothing looks for codes: the card would stay forever.
-        let codes = settings.qr_codes
-            && self.mode_photo.is_active()
-            && self.recording.borrow().is_none()
-            && !self.suspended.get();
-        if !codes && !self.qr_card.is_busy() && self.qr_card.root.is_visible() {
+        let codes = self.mode_qr.is_active();
+        if !codes && !self.qr_card.is_busy() {
             self.qr.borrow_mut().clear();
-            self.qr_card.hide();
+            self.qr_closed.take();
+            if self.qr_card.root.is_visible() {
+                self.qr_card.hide();
+            }
         }
+        self.qr_hint
+            .set_visible(codes && !self.qr_card.root.is_visible());
         let fill = settings.fill;
         if self.controls.has_css_class("fill") != fill {
             if fill {
@@ -1924,7 +1952,10 @@ impl App {
             self.setting_fps.set(false);
         }
         self.hdr_toggle.set_visible(
-            !video_mode && !self.mode_night.is_active() && !self.pro_toggle.is_active(),
+            !video_mode
+                && !self.mode_night.is_active()
+                && !self.mode_qr.is_active()
+                && !self.pro_toggle.is_active(),
         );
         let hdr = self.settings.borrow().hdr;
         if self.hdr_toggle.is_active() != hdr {
@@ -2161,7 +2192,7 @@ impl App {
             if let Some(a) = a.upgrade() {
                 // Pro's manual values and a Night burst's own exposure
                 // don't mix: Pro takes single photos.
-                if b.is_active() && a.mode_night.is_active() {
+                if b.is_active() && (a.mode_night.is_active() || a.mode_qr.is_active()) {
                     a.mode_photo.set_active(true);
                 }
                 a.set_pro(b.is_active());
@@ -2175,6 +2206,14 @@ impl App {
                 a.pro_toggle.set_active(false);
             }
             a.push_capture_mode();
+        });
+        let a = Rc::downgrade(self);
+        self.mode_qr.connect_toggled(move |b| {
+            let Some(a) = a.upgrade() else { return };
+            if b.is_active() && a.pro_toggle.is_active() {
+                a.pro_toggle.set_active(false);
+            }
+            a.refresh();
         });
         let a = Rc::downgrade(self);
         self.mode_video.connect_toggled(move |b| {
@@ -2575,6 +2614,9 @@ impl App {
     /// The shutter button, a volume key or the control socket: start the
     /// self-timer if one is set, or cancel a running one.
     fn press_shutter(self: &Rc<Self>) {
+        if self.mode_qr.is_active() {
+            return; // no photos here, by the volume keys either
+        }
         let video = self
             .controller
             .borrow()

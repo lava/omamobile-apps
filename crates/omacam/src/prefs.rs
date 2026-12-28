@@ -160,14 +160,6 @@ pub fn dialog(
         &on_change,
         |s, v| s.grid = v,
     ));
-    taking.add(&switch(
-        "QR codes",
-        "Show what a code in view says; nothing opens by itself",
-        s.qr_codes,
-        &state,
-        &on_change,
-        |s, v| s.qr_codes = v,
-    ));
     taking.add(&later("Level", "Coming later"));
     taking.add(&switch(
         "Shutter sound",

@@ -24,10 +24,11 @@ finds.
   own: from the left or the right edge for back, up from the bottom for home.
   A button switches between a picture that fills the screen (cut at the
   sides) and the whole picture; the photo always has the whole picture.
-- QR codes in Photo mode: a card says what the code in view holds, with Open
-  for a web link, Join for a Wi-Fi network, and Copy. Nothing opens or joins
-  by itself, and only http and https links can be opened. It can be turned
-  off in the settings.
+- A QR mode: a card says what the code in view holds, with Open for a web
+  link, Join for a Wi-Fi network, and Copy. The card stays when the code
+  leaves the picture, until you close it, another code comes or you change
+  the mode. Nothing opens or joins by itself, and only http and https links
+  can be opened.
 - Zoom from 0.45x to 15x: the 0.5, 1, 2 and 5 buttons, a slider (drag
   sideways across the buttons), or a pinch anywhere on the picture. The
   ultrawide, main and telephoto cameras take over as you pass 1x and 4.78x,

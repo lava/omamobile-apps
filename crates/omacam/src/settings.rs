@@ -224,8 +224,6 @@ pub struct Settings {
     pub fill: bool,
     /// Cover the phone's bars too (where there is a phone shell).
     pub fullscreen: bool,
-    /// Look for QR codes while taking photos.
-    pub qr_codes: bool,
 }
 
 impl Default for Settings {
@@ -252,7 +250,6 @@ impl Default for Settings {
             hdr: false,
             fill: true,
             fullscreen: true,
-            qr_codes: true,
         }
     }
 }
@@ -393,7 +390,6 @@ mod tests {
             hdr: true,
             fill: false,
             fullscreen: false,
-            qr_codes: false,
         };
         s.save(&p).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();

@@ -28,13 +28,14 @@ window.omacam button { font-family: monospace; }
   box-shadow: none;
   outline: 3px solid var(--window-fg-color); outline-offset: 4px;
 }
+.shutter:disabled { opacity: 0.3; }
 .shutter:active { background: var(--accent-bg-color); }
 .shutter.busy { background: var(--accent-bg-color); }
 .shutter.record { background: #e5383b; }
 .shutter.recording { background: #e5383b; margin: 18px; min-width: 36px; min-height: 36px; outline-offset: 16px; }
 
 .mode-switch button {
-  min-height: 45px; min-width: 60px; padding: 0 6px; border-radius: 0;
+  min-height: 45px; min-width: 48px; padding: 0 2px; border-radius: 0;
   background: transparent; color: var(--om-detail); font-weight: normal; font-size: 13px;
   box-shadow: none; border-top: 3px solid transparent;
 }
