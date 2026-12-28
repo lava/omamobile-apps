@@ -24,6 +24,10 @@
     <file>Pair.qml</file>
     <file>PasteBar.qml</file>
     <file>PathBar.qml</file>
+    <file>PickerBar.qml</file>
+    <file>PickerFoot.qml</file>
+    <file>PickerUi.qml</file>
+    <file>PickerWindow.qml</file>
     <file>Preview.qml</file>
     <file>Press.qml</file>
     <file>PropertiesSheet.qml</file>

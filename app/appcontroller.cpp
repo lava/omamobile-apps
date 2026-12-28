@@ -3,6 +3,7 @@
 #include "format.h"
 #include "iconprovider.h"
 #include "preview.h"
+#include "uris.h"
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -73,9 +74,55 @@ void AppController::openFirst(const QString &id) {
     open(PathId::fromPath(QFile::encodeName(QDir::homePath())));
 }
 
+void AppController::show(const QString &form, const QStringList &ids) {
+    if (ids.isEmpty()) return;
+    emit showing();
+    m_selection->clear();
+    const auto parentOf = [](const QString &id) { return Core::call({{"op", "parent"}, {"id", id}})["id"].toString(); };
+    const auto isDir = [](const QString &id) { return Core::call({{"op", "exists"}, {"id", id}})["is_dir"].toBool(); };
+    const auto &first = ids.first();
+    const bool inside = form == QLatin1String("folders") && isDir(first);
+    QString dir = inside ? first : parentOf(first);
+    if (dir.isEmpty()) dir = first; // the top
+    QStringList marks, missing;
+    int elsewhere = 0;
+    for (const auto &id : ids) {
+        if (inside ? id != first : parentOf(id) != dir && id != dir) ++elsewhere;
+        else if (!Core::call({{"op", "exists"}, {"id", id}})["exists"].toBool()) missing.append(id);
+        else if (id != dir) marks.append(id);
+    }
+    // The folder may be gone as well: then the nearest one that is there.
+    while (!isDir(dir)) {
+        const auto up = parentOf(dir);
+        if (up.isEmpty()) break;
+        dir = up;
+    }
+    open(dir);
+    m_marks = marks;
+    m_marksProperties = form == QLatin1String("properties");
+    if (m_marksProperties && marks.isEmpty() && missing.isEmpty()) emit propertiesWanted({dir});
+    if (!missing.isEmpty())
+        emit toast(missing.size() == 1 ? QStringLiteral("“%1” is no longer there.").arg(Uris::label(missing.first()))
+                                       : QStringLiteral("%1 are no longer there.").arg(Format::items(missing.size())), false);
+    else if (elsewhere)
+        emit toast(QStringLiteral("%1 more in other folders.").arg(Format::items(elsewhere)), false);
+}
+
+void AppController::markAsked() {
+    const auto asked = std::exchange(m_marks, {});
+    QStringList found;
+    for (const auto &id : asked)
+        if (m_files->find(id)) found.append(id);
+    if (!found.isEmpty()) emit marked(found);
+    else if (!asked.isEmpty())
+        emit toast(QStringLiteral("“%1” is hidden. “Show hidden files” in the menu shows it.").arg(Uris::label(asked.first())), false);
+    if (m_marksProperties && !asked.isEmpty()) emit propertiesWanted(asked);
+}
+
 void AppController::open(const QString &dirId) {
-    if (dirId.isEmpty()) return;
+    if (dirId.isEmpty() || (m_picking && isTrash(dirId))) return;
     if (dirId != m_dir) m_reveal.clear();
+    m_marks.clear();
     const bool wasSearching = searching();
     if (dirId == m_dir && !wasSearching) return reload();
     m_query.clear();
@@ -173,6 +220,7 @@ void AppController::listed(const CoreEvent &event) {
     m_list = 0;
     if (!event.error().isEmpty()) {
         if (m_fill == Fill::Update && event.errorCode() == QLatin1String("not_found")) return folderGone();
+        m_marks.clear();
         m_selection->clear();
         m_files->reset({});
         setLoading(false);
@@ -189,6 +237,7 @@ void AppController::listed(const CoreEvent &event) {
         m_refresh.start(); // a little apart, so a busy folder does not keep us listing
     } else {
         if (const auto id = std::exchange(m_reveal, {}); !id.isEmpty() && m_files->find(id)) emit revealed(id);
+        markAsked();
     }
     setLoading(false);
     if (event.data["truncated"].toBool() && m_fill == Fill::Fresh)
@@ -225,7 +274,7 @@ void AppController::setPref(const QString &name, const QVariant &value) {
     auto wanted = m_prefs;
     wanted[name] = QJsonValue::fromVariant(value);
     if (wanted == m_prefs) return;
-    const auto reply = Core::call({{"op", "prefs_set"}, {"prefs", wanted}});
+    const auto reply = m_picking ? QJsonObject() : Core::call({{"op", "prefs_set"}, {"prefs", wanted}});
     if (const auto problem = errorOf(reply); !problem.isEmpty()) {
         emit toast(QStringLiteral("This choice was not saved. ") + problem, false);
     } else {
@@ -247,8 +296,14 @@ void AppController::setError(const QString &text) {
     if (std::exchange(m_error, text) != text) emit errorChanged();
 }
 
+void AppController::limitToPicking() {
+    m_picking = true;
+    refreshPlaces();
+}
+
 void AppController::refreshPlaces() {
-    const auto places = Core::call({{"op", "places"}})["places"].toArray().toVariantList();
+    auto places = Core::call({{"op", "places"}})["places"].toArray().toVariantList();
+    if (m_picking) places.removeIf([](const QVariant &place) { return isTrash(place.toMap()["id"].toString()); });
     if (places != m_places) {
         m_places = places;
         emit placesChanged();
@@ -273,12 +328,14 @@ void AppController::activate(const QString &id) {
     if (entry && entry->broken) return emit toast(QStringLiteral("This link points to something that is not there."), false);
     if (entry ? entry->isDir : isTrash(id) || Core::call({{"op", "exists"}, {"id", id}})["is_dir"].toBool())
         return open(id);
+    if (m_picking) return;
     const auto reply = Core::call({{"op", "open"}, {"id", id}});
     if (codeOf(reply) == QLatin1String("unsupported")) emit chooseApp(id);
     else if (const auto problem = errorOf(reply); !problem.isEmpty()) emit toast(problem, false);
 }
 
 void AppController::openWith(const QString &id, const QString &appId, bool remember) {
+    if (m_picking) return;
     const auto reply = Core::call({{"op", "open"}, {"id", id}, {"app", appId}, {"remember", remember}});
     if (const auto problem = errorOf(reply); !problem.isEmpty()) emit toast(problem, false);
 }
@@ -330,6 +387,7 @@ void AppController::clearClipboard() {
 }
 
 bool AppController::startOperation(const QJsonObject &request, const QString &label, Finished finished) {
+    if (m_picking && request["op"] != QLatin1String("mkdir")) return false;
     if (m_op) {
         const auto running = m_job["label"].toString();
         emit toast(running.isEmpty() ? QStringLiteral("Something else is still being done. Try again in a moment.")
@@ -514,7 +572,7 @@ void AppController::properties(const QStringList &ids) {
 }
 
 void AppController::share(const QStringList &ids) {
-    if (ids.isEmpty()) return;
+    if (ids.isEmpty() || m_picking) return;
     if (!canShare()) return emit toast(QStringLiteral("LocalSend is not installed."), false);
     if (inTrash()) return emit toast(QStringLiteral("Restore it first to share it."), false);
     auto command = m_shareCommand;
@@ -539,11 +597,13 @@ void AppController::share(const QStringList &ids) {
 }
 
 void AppController::addBookmark(const QString &id) {
+    if (m_picking) return;
     const auto problem = errorOf(Core::call({{"op", "bookmark_add"}, {"id", id}}));
     refreshPlaces();
     emit toast(problem.isEmpty() ? QStringLiteral("Added to the places.") : problem, false);
 }
 void AppController::removeBookmark(const QString &id) {
+    if (m_picking) return;
     const auto problem = errorOf(Core::call({{"op", "bookmark_remove"}, {"id", id}}));
     refreshPlaces();
     emit toast(problem.isEmpty() ? QStringLiteral("Removed from the places.") : problem, false);

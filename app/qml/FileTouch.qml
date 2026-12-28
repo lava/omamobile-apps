@@ -33,6 +33,7 @@ MouseArea {
     onCanceled: takeBack()
     onPressAndHold: {
         if (wandered) return
+        if (shell.picking) { wandered = true; reset(); shell.showEntry(entry); return }
         heldId = entry.fileId; before = entry.selected; held = true
         reset()
         shell.remember(entry)

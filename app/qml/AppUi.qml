@@ -15,6 +15,10 @@ FocusScope {
     property var subject: null       // what the overlay is about: {fileId, name, isDir}
     property string revealedId
     property string awaitedId
+    property var markedIds: []       // what another program asked to be shown; until one goes on
+    // What the parts shared with the file dialog (PickerUi) ask.
+    readonly property bool picking: false
+    function dimmed(entry) { return false }
     property bool answered: false
     readonly property bool asking: !!app.ask && !answered
     readonly property bool searchShown: searchOpen || app.searching
@@ -57,6 +61,7 @@ FocusScope {
         if (selection.active) { selection.toggle(entry.fileId); return }
         if (app.inTrash) { showEntry(entry); return }
         remember(entry)
+        markedIds = []
         view.leaveMark()
         dropKeyboard()
         calm.restart()
@@ -122,6 +127,7 @@ FocusScope {
         function onAskChanged() { shell.answered = false }
         function onDirChanged() {
             shell.known = {}
+            shell.markedIds = []
             shell.previewed = null
             // A small step sideways says which way it went.
             const depth = (app.crumbs || []).length
@@ -133,6 +139,14 @@ FocusScope {
         }
         function onToast(text, canUndo) { toast.show(text, canUndo) }
         function onChooseApp(id) { shell.show("openWith", shell.known[id] || { fileId: id, name: "", isDir: false }) }
+        function onShowing() {
+            if (shell.overlay) shell.closeOverlay()
+            shell.previewed = null
+            shell.markedIds = []
+            if (shell.searchShown) shell.endSearch()
+        }
+        function onMarked(ids) { shell.markedIds = ids; shell.awaitedId = ids[0]; Qt.callLater(shell.seek); given.restart() }
+        function onPropertiesWanted(ids) { shell.show("properties", { ids: ids }) }
         function onRevealed(id) { shell.awaitedId = id; Qt.callLater(shell.seek); given.restart() }
     }
     Connections { target: files; function onCountChanged() { if (shell.awaitedId) Qt.callLater(shell.seek) } }

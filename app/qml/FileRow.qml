@@ -20,14 +20,15 @@ Item {
     readonly property alias lit: touch.lit
     width: ListView.view ? ListView.view.width : 0
     height: ui.rowHeight
+    opacity: shell.dimmed(row) ? .4 : 1
     ListView.onPooled: touch.reset()
 
     Rectangle {
         anchors.fill: parent
         color: touch.lit ? theme.pressed : theme.selection
-        visible: touch.lit || row.selected
+        visible: touch.lit || row.selected || shell.markedIds.includes(row.fileId)
     }
-    Rectangle { width: 4; height: parent.height; color: theme.accent; visible: shell.revealedId === row.fileId }
+    Rectangle { width: 4; height: parent.height; color: theme.accent; visible: shell.revealedId === row.fileId || shell.markedIds.includes(row.fileId) }
     FileTouch { id: touch; objectName: "touch"; anchors.fill: parent; entry: row }
     FilePicture {
         id: picture
@@ -38,7 +39,7 @@ Item {
     }
     Tick { anchors.centerIn: picture; width: 28; height: 28; on: true; visible: row.selected }
     Column {
-        anchors { left: picture.right; leftMargin: 16; right: more.left; rightMargin: selection.active ? -32 : 4; verticalCenter: parent.verticalCenter }
+        anchors { left: picture.right; leftMargin: 16; right: more.left; rightMargin: more.visible ? 4 : -32; verticalCenter: parent.verticalCenter }
         spacing: 5
         Txt { width: parent.width; text: row.name; elide: Text.ElideMiddle; opacity: row.hidden ? .7 : 1; maximumLineCount: 1 }
         Txt {
@@ -51,9 +52,9 @@ Item {
         id: more
         objectName: "more"
         anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-        visible: !selection.active
-        glyph: "more"; tint: ui.detail
-        text: qsTr("Actions for %1").arg(row.name)
+        visible: shell.picking ? shell.canLook(row) : !selection.active
+        glyph: shell.picking ? "eye" : "more"; tint: ui.detail
+        text: shell.picking ? qsTr("Look at %1").arg(row.name) : qsTr("Actions for %1").arg(row.name)
         onTapped: shell.showEntry(row)
     }
 }

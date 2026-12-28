@@ -20,6 +20,7 @@ Item {
     readonly property alias lit: touch.lit
     width: GridView.view ? GridView.view.cellWidth : 0
     height: GridView.view ? GridView.view.cellHeight : 0
+    opacity: shell.dimmed(tile) ? .4 : 1
     GridView.onPooled: touch.reset()
 
     Item {
@@ -27,8 +28,9 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: ui.radius(width, height)
-            color: tile.selected ? theme.selection : theme.surface
-            border.width: tile.selected || shell.revealedId === tile.fileId ? 2 : 0
+            readonly property bool marked: shell.revealedId === tile.fileId || shell.markedIds.includes(tile.fileId)
+            color: tile.selected || shell.markedIds.includes(tile.fileId) ? theme.selection : theme.surface
+            border.width: tile.selected || marked ? 2 : 0
             border.color: theme.accent
             Rectangle { anchors.fill: parent; radius: parent.radius; color: theme.pressed; visible: touch.lit }
         }
@@ -45,7 +47,7 @@ Item {
             height: Math.max(52, names.implicitHeight + 16)
             Column {
                 id: names
-                anchors { left: parent.left; leftMargin: 12; right: more.left; rightMargin: selection.active ? -36 : 0; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; leftMargin: 12; right: more.left; rightMargin: more.visible ? 0 : -36; verticalCenter: parent.verticalCenter }
                 spacing: 3
                 Txt { width: parent.width; size: 13; text: tile.name; elide: Text.ElideMiddle; maximumLineCount: 1; opacity: tile.hidden ? .7 : 1 }
                 Txt {
@@ -58,9 +60,9 @@ Item {
                 id: more
                 objectName: "more"
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                visible: !selection.active
-                glyph: "more"; tint: ui.detail
-                text: qsTr("Actions for %1").arg(tile.name)
+                visible: shell.picking ? shell.canLook(tile) : !selection.active
+                glyph: shell.picking ? "eye" : "more"; tint: ui.detail
+                text: shell.picking ? qsTr("Look at %1").arg(tile.name) : qsTr("Actions for %1").arg(tile.name)
                 onTapped: shell.showEntry(tile)
             }
         }

@@ -5,9 +5,13 @@
 #include "format.h"
 #include "iconprovider.h"
 #include "instance.h"
+#include "picker.h"
+#include "portalservice.h"
 #include "selection.h"
+#include "showitems.h"
 #include "theme.h"
 #include "thumbprovider.h"
+#include "uris.h"
 #include <QDir>
 #include <QFont>
 #include <QGuiApplication>
@@ -35,8 +39,24 @@ static QString idFromArgument(QByteArray argument) {
 }
 
 int main(int argc, char **argv) {
+    // The other faces of this program, each a process of its own.
+    if (argc == 2 && !std::strcmp(argv[1], "--portal")) return runPortal(argc, argv);
+    if (argc == 2 && !std::strcmp(argv[1], "--pick")) return runPicker(argc, argv);
+    if (argc == 2 && !std::strcmp(argv[1], "--file-manager1")) return runFileManager1(argc, argv);
+    // --show items|folders|properties FILE...
+    ShowRequest wanted;
+    if (argc > 3 && !std::strcmp(argv[1], "--show")) {
+        wanted.form = QString::fromLatin1(argv[2]);
+        for (int i = 3; i < argc; ++i)
+            if (const auto id = Uris::toId(QString::fromUtf8(argv[i])); !id.isEmpty()) wanted.ids.append(id);
+        if (!ShowRequest::known(wanted.form) || wanted.ids.isEmpty()) {
+            std::fputs("Usage: omafiles --show items|folders|properties file:///FILE...\n", stderr);
+            return 2;
+        }
+    }
+
     QByteArray argument;
-    for (int i = 1; i < argc; ++i) {
+    for (int i = wanted.ids.isEmpty() ? 1 : argc; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--version")) {
             std::puts("omafiles " OMAFILES_VERSION);
             return 0;
@@ -47,7 +67,7 @@ int main(int argc, char **argv) {
         }
         if (std::strcmp(argv[i], "--")) argument = argv[i];
     }
-    const QString first = idFromArgument(argument);
+    const QString first = wanted.ids.isEmpty() ? idFromArgument(argument) : wanted.ids.first();
 
     QGuiApplication application(argc, argv);
     application.setApplicationName(QStringLiteral("omafiles"));
@@ -58,6 +78,8 @@ int main(int argc, char **argv) {
     // environment could draw any control the interface uses.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
+    ShowTarget target;
+    if (!wanted.ids.isEmpty() && ShowTarget::handOver(wanted)) return 0;
     Instance instance;
     if (instance.handOver(first)) return 0;
 
@@ -89,14 +111,22 @@ int main(int argc, char **argv) {
             context->setContextProperty(QStringLiteral("selection"), &selection);
             context->setContextProperty(QStringLiteral("theme"), &theme);
             engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
+            const auto raise = [&] {
+                if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {
+                    window->show();
+                    window->requestActivate();
+                }
+            };
             if (!engine.rootObjects().isEmpty()) {
-                app.openFirst(first);
+                if (wanted.ids.isEmpty()) app.openFirst(first);
+                else app.show(wanted.form, wanted.ids);
+                QObject::connect(&target, &ShowTarget::requested, &app, [&](const QString &form, const QStringList &ids) {
+                    app.show(form, ids);
+                    raise();
+                });
                 QObject::connect(&instance, &Instance::openRequested, &app, [&](const QString &id) {
                     if (!id.isEmpty()) app.openFirst(id);
-                    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {
-                        window->show();
-                        window->requestActivate();
-                    }
+                    raise();
                 });
                 status = application.exec();
             }

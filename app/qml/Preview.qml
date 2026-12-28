@@ -50,6 +50,7 @@ Rectangle {
             id: other
             objectName: "previewOpenWith"
             anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+            visible: !shell.picking
             glyph: "open-with"; text: qsTr("Open with")
             onTapped: shell.show("openWith", { fileId: preview.fileId, name: preview.name, isDir: false })
         }
@@ -192,6 +193,7 @@ Rectangle {
         Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: ui.detail; text: preview.problem || qsTr("This picture cannot be shown here.") }
         PushButton {
             objectName: "previewElsewhere"
+            visible: !shell.picking
             anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(parent.width, 200)
             text: qsTr("Open with"); primary: true
             onTapped: other.tapped()

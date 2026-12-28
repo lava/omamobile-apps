@@ -30,6 +30,9 @@ QtObject {
     signal toast(string text, bool canUndo)
     signal chooseApp(string id)
     signal revealed(string id)
+    signal showing
+    signal marked(var ids)
+    signal propertiesWanted(var ids)
     signal propertiesChanged(var info)
     signal previewReady(var info)
     property var previewAnswer: ({ lines: ["first", "", "third"], cut: false })

@@ -50,6 +50,13 @@ public:
 
     // Opens the home folder, a folder, or the folder of a file and shows it there.
     void openFirst(const QString &id);
+    // For other programs (showitems.h): `form` is "items", "folders" or
+    // "properties". Shows the folder and marks what was asked for, or says
+    // why it cannot. All of it must lie in the first one's folder.
+    void show(const QString &form, const QStringList &ids);
+    // For a file dialog: from here on nothing can be deleted, moved, renamed,
+    // opened or kept as a setting, only folders be made. There is no way back.
+    void limitToPicking();
 
     Q_INVOKABLE void open(const QString &dirId);
     Q_INVOKABLE bool goUp();
@@ -107,12 +114,16 @@ signals:
     void toast(const QString &text, bool canUndo);
     void chooseApp(const QString &id);
     void revealed(const QString &id);
+    void showing(); // another program's request comes: whatever covers the list should go
+    void marked(const QStringList &ids);
+    void propertiesWanted(const QStringList &ids);
     void propertiesChanged(const QVariantMap &info);
     void previewReady(const QVariantMap &info);
 
 private:
     enum class Fill { Fresh, Update }; // rows as they come, or a diff at the end
     static bool isTrash(const QString &id) { return id == QLatin1String("trash:"); }
+    void markAsked();
     void startListing(Fill fill);
     void refresh(); // the shown list may be out of date
     void listed(const CoreEvent &event);
@@ -151,5 +162,7 @@ private:
     QVariant m_ask;
     Finished m_finished;
     QStringList m_shareCommand;
+    QStringList m_marks; // asked for by show(), until the list is there
+    bool m_marksProperties = false, m_picking = false;
     QThreadPool m_previews;
 };
