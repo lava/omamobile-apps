@@ -140,11 +140,13 @@ Item {
         }
         function test_timers() {
             tapName("tab-timer"); wait(50)
-            tapName("usual-10")
-            compare(app.last().op, "timer"); compare(app.last().length, "10m"); calm()
-            tap(numberOf(wheel(1), 6)); still()
+            const before = JSON.stringify(app.last() || null)
+            for (const usual of [60, 3, 10]) { tapName("usual-" + usual); still() }
+            compare(JSON.stringify(app.last() || null), before, "a usual length starts nothing by itself")
+            compare(wheel(0).value, 0); compare(wheel(1).value, 10); compare(wheel(2).value, 0)
+            tap(numberOf(wheel(1), 11)); still()
             tapName("startTimer")
-            compare(app.last().length, "0h6m0s")
+            compare(app.last().length, "0h11m0s")
             put("timers")
             compare(all("timeLeft").map(t => t.text).join(), "7:12,1:02:05")
             tap(all("holdTimer")[0]); compare(app.last().op, "pause"); compare(app.last().id, "t1")

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A new timer: one tap for the usual lengths, or the wheels.
+// A new timer: the wheels, or one tap that sets them to a usual length. Only Start starts it.
 import QtQuick
 import Omakit
 
@@ -48,7 +48,7 @@ Flickable {
                         width: Math.floor((usual.width - 16) / 3)
                         implicitHeight: 56
                         text: modelData === 60 ? qsTr("1 h") : qsTr("%1 min").arg(modelData)
-                        onTapped: setup.start(modelData + "m")
+                        onTapped: wheels.show([Math.floor(modelData / 60), modelData % 60, 0])
                     }
                 }
             }
