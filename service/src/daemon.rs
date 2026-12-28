@@ -18,6 +18,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub enum Inbox {
@@ -51,9 +52,9 @@ enum Play {
 }
 
 /// Starts and ends sound in order, as finding and setting the speaker can take a while.
-fn sound_worker(post: Post) -> Sender<Play> {
+fn sound_worker(post: Post) -> (Sender<Play>, JoinHandle<()>) {
     let (sender, inbox) = channel::<Play>();
-    std::thread::spawn(move || {
+    let thread = std::thread::spawn(move || {
         let mut playing: Option<Playing> = None;
         let mut kept: Option<Kept> = None;
         for order in inbox {
@@ -102,7 +103,7 @@ fn sound_worker(post: Post) -> Sender<Play> {
         }
         drop(playing);
     });
-    sender
+    (sender, thread)
 }
 
 struct Daemon {
@@ -301,7 +302,10 @@ impl Daemon {
                 let answer = self.answer(&text, &now);
                 let _ = reply.send(answer.to_string());
             }
-            Inbox::Bus => self.tell_again = true,
+            Inbox::Bus => {
+                self.tell_again = true;
+                let _ = self.out.send(Out::Bus);
+            }
             Inbox::Notified(id, true) => self.ring_note = id,
             Inbox::Notified(id, false) => self.notes.push(id),
             Inbox::Action(id, action) if id == self.ring_note && id != 0 => match action.as_str() {
@@ -377,7 +381,7 @@ pub fn run() -> Result<(), String> {
     let mut store = Store::new(folder.join("alarms.jsonl"));
     let (state, damage) = store.load();
     let session = Session::default();
-    let play = sound_worker(post.clone());
+    let (play, sound) = sound_worker(post.clone());
     let out = outputs::run(session.clone(), post.clone());
     if let Some(words) = &damage {
         eprintln!("omalarmd: {words}");
@@ -420,9 +424,21 @@ pub fn run() -> Result<(), String> {
         }
         daemon.step();
     }
-    // What rings is kept and goes on when the service is back; the volume is put right by then too.
+    // What rings is kept and goes on when the service is back. The volume is put right now, which
+    // may take a slow machine a while and still asks for answers.
     let _ = daemon.play.send(Play::Stop);
-    std::thread::sleep(Duration::from_millis(300));
+    daemon.play = channel().0;
+    let end = Instant::now() + Duration::from_secs(10);
+    while !sound.is_finished() && Instant::now() < end {
+        if let Ok(what @ (Inbox::Raise(..) | Inbox::PutBack)) = inbox.recv_timeout(Duration::from_millis(20)) {
+            daemon.take(what);
+        }
+    }
+    while let Ok(what) = inbox.try_recv() {
+        if matches!(what, Inbox::PutBack) {
+            daemon.take(what);
+        }
+    }
     daemon.save();
     Ok(())
 }

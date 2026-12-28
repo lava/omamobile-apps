@@ -89,8 +89,8 @@ slides do nothing. Back hides it and the alarm rings on.
 
 * With the shell plugin it is drawn by the shell, over the lock too. `omalarm watch --card` owns
   `org.omamobile.AlarmCard` for as long, which tells the service not to open the app.
-* Without it the service opens the app, which a locked phone does not show. There the volume or power
-  key does nothing for the alarm; unlock, or use the command line.
+* Without it the service opens the app, which a locked phone does not show. It has to be
+  unlocked to end the alarm, or `omalarm dismiss` be run from elsewhere.
 
 The lock itself: Hyprland shows only layer surfaces with the rule `above_lock` over it, not app windows,
 and the lock's own notifications have no buttons. So the full screen needs the plugin:

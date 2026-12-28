@@ -35,6 +35,8 @@ pub enum Out {
     /// Something to read later: title and text.
     Tell(String, String),
     OpenApp(String),
+    /// The session bus has just been found.
+    Bus,
 }
 
 /// Ids of notifications, kept over a crash so that the old one is replaced and not left behind.
@@ -49,6 +51,9 @@ struct Outputs {
     notes: Notes,
     awake: Option<OwnedFd>,
     feedback: Vec<u32>,
+    /// What this ringing already has.
+    noted: bool,
+    opened: bool,
 }
 
 pub fn run(session: Session, post: Post) -> Sender<Out> {
@@ -56,7 +61,7 @@ pub fn run(session: Session, post: Post) -> Sender<Out> {
     std::thread::spawn(move || {
         let file = std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("omalarm.notification"));
         let ring = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
-        let mut out = Outputs { session, post, notes: Notes { ring, file }, awake: None, feedback: Vec::new() };
+        let mut out = Outputs { session, post, notes: Notes { ring, file }, awake: None, feedback: Vec::new(), noted: false, opened: false };
         let (mut show, mut last, mut waiting) = (None::<Show>, Instant::now(), Vec::new());
         loop {
             let message = inbox.recv_timeout(Duration::from_secs(5));
@@ -71,7 +76,12 @@ pub fn run(session: Session, post: Post) -> Sender<Out> {
                     last = Instant::now();
                 }
                 Ok(Out::Tell(title, body)) => waiting.push((title, body)),
-                Ok(Out::OpenApp(what)) => out.open(&what),
+                Ok(Out::OpenApp(what)) => drop(out.open(&what)),
+                Ok(Out::Bus) => {
+                    if let Some(s) = &show {
+                        out.complete(s);
+                    }
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -92,24 +102,33 @@ impl Outputs {
             light();
         }
         self.vibrate(show);
-        self.notify_ring(show);
+        self.noted = self.notify_ring(show);
         if first {
-            self.open_ringing();
+            self.opened = self.open_ringing();
         }
     }
-    fn again(&mut self, show: &Show) {
+    /// Does what could not be done before, for want of a bus or of the program that does it.
+    fn complete(&mut self, show: &Show) {
         self.stay_awake();
-        light();
         if self.feedback.is_empty() {
             self.vibrate(show);
         }
-        if self.notes.ring == 0 {
-            self.notify_ring(show);
+        if !self.noted {
+            self.noted = self.notify_ring(show);
         }
-        self.open_ringing();
+        if !self.opened {
+            self.opened = self.open_ringing();
+        }
+    }
+    fn again(&mut self, show: &Show) {
+        light();
+        self.complete(show);
+        // Closed or crashed meanwhile.
+        self.opened = self.open_ringing();
     }
     fn quiet(&mut self) {
         self.awake = None;
+        (self.noted, self.opened) = (false, false);
         self.still();
         if self.notes.ring != 0 {
             if let Some(bus) = self.session.get() {
@@ -179,14 +198,18 @@ impl Outputs {
         bus.call_method(Some("org.freedesktop.Notifications"), "/org/freedesktop/Notifications", Some("org.freedesktop.Notifications"), "Notify",
             &("Clock", replaces, APP, title, body, actions, hints, 0i32))?.body().deserialize()
     }
-    fn notify_ring(&mut self, show: &Show) {
-        let Some(bus) = self.session.get() else { return };
+    fn notify_ring(&mut self, show: &Show) -> bool {
+        let Some(bus) = self.session.get() else { return false };
         match Self::notify(&bus, self.notes.ring, &show.title, &show.body, &["default", "Open", "snooze", "Snooze", "dismiss", "Dismiss"]) {
             Ok(id) => {
                 self.keep_ring(id);
                 self.post.send(Inbox::Notified(id, true));
+                true
             }
-            Err(e) => eprintln!("omalarmd: no notification: {e}"),
+            Err(e) => {
+                eprintln!("omalarmd: no notification: {e}");
+                false
+            }
         }
     }
     fn tell(&mut self, title: &str, body: &str) -> bool {
@@ -202,20 +225,20 @@ impl Outputs {
     }
 
     /// The shell's own card, which also works over the lock screen, else the app.
-    fn open_ringing(&self) {
-        let Some(bus) = self.session.get() else { return };
+    fn open_ringing(&self) -> bool {
+        let Some(bus) = self.session.get() else { return false };
         let card = zbus::blocking::fdo::DBusProxy::new(&bus).ok()
             .and_then(|d| d.name_has_owner(CARD.try_into().ok()?).ok()).unwrap_or(false);
-        if !card {
-            self.open("ringing");
-        }
+        card || self.open("ringing")
     }
-    fn open(&self, what: &str) {
-        let Some(bus) = self.session.get() else { return };
+    fn open(&self, what: &str) -> bool {
+        let Some(bus) = self.session.get() else { return false };
         // D-Bus starts it if it is not running (org.omamobile.Clock.service).
-        if let Err(e) = bus.call_method(Some(APP), "/Clock", Some(APP), "Open", &(what, "")) {
+        let opened = bus.call_method(Some(APP), "/Clock", Some(APP), "Open", &(what, ""));
+        if let Err(e) = &opened {
             eprintln!("omalarmd: the Clock app does not open: {e}");
         }
+        opened.is_ok()
     }
 }
 
