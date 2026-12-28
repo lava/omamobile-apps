@@ -1,0 +1,8 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- An app's own icons: a new one, and one that replaces the kit's. -->
+<RCC>
+  <qresource prefix="/qml/icons">
+    <file alias="own.svg">square.svg</file>
+    <file alias="menu.svg">square.svg</file>
+  </qresource>
+</RCC>
