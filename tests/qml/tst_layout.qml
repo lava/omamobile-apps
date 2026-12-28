@@ -67,7 +67,7 @@ Item {
             for (let i = 0; i < 20; i++) many.push(app.alarm("a" + i, "0" + i % 10 + ":" + (10 + i), [], ""))
             app.set({ alarms: many }); wait(50)
             const list = get("alarmList")
-            list.positionViewAtEnd(); list.contentY = list.originY + list.contentHeight + list.bottomMargin - list.height; wait(50)
+            list.contentY = list.contentHeight - list.height; wait(50)
             const last = all("alarmSwitch").reduce((a, b) => a.mapToItem(shell, 0, 0).y > b.mapToItem(shell, 0, 0).y ? a : b)
             verify(last.mapToItem(shell, 0, last.height).y <= get("add").mapToItem(shell, 0, 0).y)
         }

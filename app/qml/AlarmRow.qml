@@ -5,17 +5,19 @@ import Omakit
 
 Item {
     id: row
-    required property var modelData
-    readonly property var alarm: modelData
+    property var alarm
     readonly property bool on: alarm.enabled
     readonly property string when: {
         if (alarm.state === "ringing") return qsTr("Ringing now")
-        if (alarm.state === "snoozed") return qsTr("Snoozed")
+        if (alarm.state === "snoozed") {
+            const nap = shell.snoozed.find(r => r.id === alarm.id)
+            return nap && nap.until ? qsTr("Snoozed, rings in %1").arg(words.until(nap.until.unix_ms - shell.now)) : qsTr("Snoozed")
+        }
         if (!alarm.next) return ""
         return (alarm.skipped ? qsTr("Next time skipped, rings in %1") : qsTr("Rings in %1")).arg(words.until(alarm.next.unix_ms - shell.now))
     }
     objectName: "alarmRow"
-    width: ListView.view ? ListView.view.width : 0
+    width: parent ? parent.width : 0
     height: Math.max(88, column.implicitHeight + 28)
     Press {
         id: open
@@ -33,9 +35,10 @@ Item {
         Txt {
             width: parent.width
             text: words.days(row.alarm) + (row.alarm.label ? " · " + row.alarm.label : "")
-            size: 14; color: row.on ? theme.foreground : ui.detail; elide: Text.ElideRight
+            size: 14; color: row.on ? theme.foreground : ui.detail
+            wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
         }
-        Txt { objectName: "when"; width: parent.width; visible: text !== ""; text: row.when; size: 12.5; color: ui.detail; elide: Text.ElideRight }
+        Txt { objectName: "when"; width: parent.width; visible: text !== ""; text: row.when; size: 12.5; color: ui.detail; wrapMode: Text.Wrap }
         Txt { width: parent.width; visible: text !== ""; text: row.alarm.note || ""; size: 12.5; color: ui.detail; wrapMode: Text.Wrap }
     }
     Toggle {

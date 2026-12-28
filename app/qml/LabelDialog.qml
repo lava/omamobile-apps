@@ -6,7 +6,7 @@ Dialog {
     id: dialog
     property string original
     signal given(string text)
-    function finish() { Qt.inputMethod.commit(); const text = field.text; shell.closeOverlay(); given(text) }
+    function finish() { Qt.inputMethod.commit(); given(field.text); shell.closeOverlay() }
     title: qsTr("Label")
     Field {
         id: field

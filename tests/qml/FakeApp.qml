@@ -41,7 +41,7 @@ QtObject {
             alarm("a3", "05:20", [], "Train to Hamburg, platform 7, do not forget the tickets", { date: "2026-12-30", next: moment(1870) }),
             alarm("a4", "09:00", ["mon", "wed", "fri"], "Medicine", { skipped: moment(650), next: moment(3530) }),
             alarm("a5", "21:55", [], "", { state: "snoozed", enabled: false, next: null })]
-        set({ alarms: alarms, next: Object.assign({ kind: "alarm", id: "a1" }, alarms[0].next) })
+        set({ alarms: alarms, ringing: [ring("a5", "", { state: "snoozed", until: moment(6) })], next: Object.assign({ kind: "alarm", id: "a1" }, alarms[0].next) })
     }
     Component.onCompleted: usual()
 }

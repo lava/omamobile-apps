@@ -43,6 +43,12 @@ Item {
             verify(!shell.editing)
             compare(get("toastText").text, "Rings in 9 h 20 min")
         }
+        function test_new_alarm_where_there_is_little_height() {
+            stage.width = 712; stage.height = 360; wait(50)
+            verify(!has("add"))
+            tapName("headButton2"); calm()
+            verify(shell.editing)
+        }
         function test_once() {
             tapName("add"); calm()
             compare(get("titleDetail", get("editor")).text, "Rings in 8 h 50 min")
@@ -170,6 +176,24 @@ Item {
             compare(app.last().op, "clear_missed"); compare(app.last().id, "a1")
             tap(get("noteButton", get("ringingNote")))
             verify(has("ringCard"))
+        }
+        function test_a_snooze_can_be_ended() {
+            verify(get("snoozedNote"))
+            app.set({ alarms: [app.state.alarms[4]], ringing: app.state.ringing }); wait(30)
+            compare(get("when").text, "Snoozed, rings in 6 min")
+            tap(get("noteButton", get("snoozedNote")))
+            compare(app.last().op, "dismiss"); compare(app.last().id, "a5")
+        }
+        function test_news_do_not_move_the_list() {
+            const list = get("alarmList"), many = []
+            app.set({}); wait(30)
+            for (let i = 0; i < 20; i++) many.push(app.alarm("a" + i, "0" + i % 10 + ":" + (10 + i), [], ""))
+            app.set({ alarms: many, problems: ["x"] }); wait(50)
+            compare(list.contentY, 0, "a note that comes is in sight")
+            verify(get("problemNote").mapToItem(list, 0, 0).y >= 0)
+            list.contentY = 500
+            app.set({ alarms: many.map(a => Object.assign({}, a, { enabled: false })), problems: ["x"] }); wait(50)
+            compare(list.contentY, 500)
         }
         function test_no_service() {
             put("offline")

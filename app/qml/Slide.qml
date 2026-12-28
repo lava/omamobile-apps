@@ -27,7 +27,7 @@ Item {
         text: slide.text; textFormat: Text.PlainText
         color: slide.ink; opacity: Math.max(0, 1 - slide.fraction * 1.6)
         font.family: slide.fontFamily; font.pixelSize: slide.fontSize; font.weight: Font.DemiBold
-        elide: Text.ElideRight
+        elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 13
     }
     Rectangle {
         id: handle

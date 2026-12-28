@@ -40,22 +40,36 @@ Item {
             PathLine { x: path.width / 2; y: path.height / 2 + wheel.rowHeight * (wheel.shown + 2) / 2 }
         }
         onCurrentIndexChanged: if (currentIndex !== wheel.value) { wheel.value = currentIndex; wheel.picked() }
-        delegate: Press {
+        // Not buttons in the delegates: PathView does not take a touch over from those to spin.
+        TapHandler {
+            property bool still: false
+            gesturePolicy: TapHandler.DragThreshold
+            onPressedChanged: if (pressed) still = !wheel.moving
+            onTapped: point => {
+                const rows = Math.round((point.position.y - wheel.height / 2) / wheel.rowHeight)
+                if (!still || rows === 0) return
+                const to = (path.currentIndex + rows + wheel.count) % wheel.count
+                Qt.callLater(() => path.currentIndex = to)    // PathView still has its own to do for this touch
+            }
+        }
+        delegate: Item {
             id: number
             required property int index
             readonly property bool current: PathView.isCurrentItem
+            readonly property string text: String(index).padStart(2, "0")
             objectName: "number"
             width: path.width; height: wheel.rowHeight
-            text: String(index).padStart(2, "0")
-            onTapped: path.currentIndex = index
-            contentItem: Txt {
+            Txt {
+                anchors.centerIn: parent
                 text: number.text
                 size: number.current ? 40 : 30
                 color: number.current ? theme.foreground : ui.detail
                 opacity: number.current ? 1 : .7
-                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             }
-            Accessible.name: number.text + " " + wheel.unit
         }
     }
+    Accessible.role: Accessible.SpinBox
+    Accessible.name: unit + " " + value
+    Accessible.onIncreaseAction: path.incrementCurrentIndex()
+    Accessible.onDecreaseAction: path.decrementCurrentIndex()
 }

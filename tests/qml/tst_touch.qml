@@ -14,10 +14,10 @@ Item {
             app.set({ alarms: many }); wait(50)
             const list = get("alarmList")
             for (const name of ["openAlarm", "alarmSwitch"]) for (const [dx, dy] of [[0, -200], [0, 150], [-150, 0], [120, 10]]) {
-                const at = press(all(name)[4]); drag(at, dx, dy); lift(at); wait(30)
+                const at = press(all(name)[4]); drag(at, dx, dy); wait(100); lift(at); wait(30)
+                if (dy === -200) verify(list.contentY > list.originY + 100)
             }
             compare(app.calls.length, 0); verify(!shell.editing); compare(shell.tab, 0)
-            verify(list.contentY !== list.originY)
         }
         function test_sideways_does_not_change_the_tab() {
             for (const tab of [0, 1, 2]) {

@@ -18,6 +18,7 @@ FocusScope {
     // Opened by the service for a ringing alarm only: gone again when that is over.
     property bool onlyForRing: false
     readonly property var ringing: Array.from(app.state.ringing || []).filter(r => r.state === "ringing")
+    readonly property var snoozed: Array.from(app.state.ringing || []).filter(r => r.state === "snoozed")
     readonly property bool ringShown: ringing.length > 0 && !ringHidden
     readonly property string ringingIds: ringing.map(r => r.id).join()
 
@@ -107,6 +108,9 @@ FocusScope {
         id: page
         objectName: "page"
         anchors.fill: parent
+        readonly property bool flat: height < 480
+        readonly property bool canAdd: shell.tab === 0 ? app.connected : shell.tab === 1 && (app.state.timers || []).length > 0
+        function addOne() { if (shell.tab === 0) shell.editAlarm(null); else { shell.addingTimer = true; calm.restart() } }
         Head {
             id: head
             width: parent.width
@@ -118,6 +122,8 @@ FocusScope {
             }
             glyph: "more"; glyphText: qsTr("Settings")
             onTapped: shell.show("settings")
+            glyph2: page.canAdd && page.flat ? "plus" : ""; glyph2Text: add.text
+            onTapped2: page.addOne()
         }
         Loader {
             objectName: "tabPage"
@@ -129,11 +135,11 @@ FocusScope {
             objectName: "add"
             anchors { right: parent.right; rightMargin: 20; bottom: tabs.top; bottomMargin: 20 + (toast.visible ? toast.height + 12 : 0) }
             width: 60; height: 60
-            visible: shell.tab === 0 ? app.connected : shell.tab === 1 && (app.state.timers || []).length > 0
+            visible: page.canAdd && !page.flat
             text: shell.tab === 0 ? qsTr("New alarm") : qsTr("New timer")
             background: Rectangle { color: theme.accent; radius: ui.radius(width, height); Rectangle { anchors.fill: parent; color: theme.pressed; radius: parent.radius; visible: add.lit } }
             contentItem: Item { Icon { anchors.centerIn: parent; name: "plus"; color: theme.onAccent } }
-            onTapped: if (shell.tab === 0) shell.editAlarm(null); else { shell.addingTimer = true; calm.restart() }
+            onTapped: page.addOne()
         }
         Tabs {
             id: tabs
