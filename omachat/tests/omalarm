@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Stands in for Omalarm's command line in tests: the same answers, kept in a file, and nothing rings."""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+store = Path(os.environ["HOME"]) / "omalarm.json"
+state = json.loads(store.read_text()) if store.exists() else {"n": 0, "alarms": [], "timers": []}
+words = [a for a in sys.argv[1:] if not a.startswith("--")]
+options = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
+command = words[0]
+
+
+def new(kind: str, text: str) -> dict:
+    state["n"] += 1
+    return {"id": f"{kind}{state['n']}", "label": options.get("label", ""), "next": {"text": text}}
+
+
+answer: dict = {}
+if command == "timer":
+    if not re.fullmatch(r"\d+s", words[1]):
+        sys.exit("bad length")
+    answer["timer"] = new("t", f"in {words[1]}") | {"length_ms": int(words[1][:-1]) * 1000}
+    state["timers"].append(answer["timer"])
+elif command == "add":
+    days = options.get("days", "")
+    answer["alarm"] = new("a", f"{options.get('date', days or 'next')} {words[1]}") | {
+        "time": words[1], "date": options.get("date"), "days": days.split(",") if days else []}
+    state["alarms"].append(answer["alarm"])
+elif command == "status":
+    answer = state
+elif command == "remove":
+    for key in ("alarms", "timers"):
+        state[key] = [a for a in state[key] if a["id"] != words[1]]
+store.write_text(json.dumps(state))
+print(json.dumps(answer))

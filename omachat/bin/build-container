@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build build/omachat for a phone, and test the interface, in an Arch Linux ARM container (Omakit's bin/container.sh).
+#   bin/build-container               the app
+#   bin/build-container --interface   the interface's tests, and pictures in build/shots
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+home_name=omachat
+. "$root/../omakit/bin/container.sh"
+if [ "${1:-}" = --interface ]; then
+    mkdir -p "$root/build/shots"
+    # shots.qml becomes a test in a copy, as the checkout is read only in there.
+    run_in interface 'mkdir -p s/app s/tests /w/shots; cp -r /src/app/qml s/app/; cp -r /src/tests/qml s/tests/
+        OMAKIT_SHOTS=/w/shots sh /omakit/bin/qml-tests s/tests/qml'
+    cp "$root"/build/arm64/shots/*.png "$root/build/shots/"
+    exit
+fi
+make_in app omachat.pro
+box sh -ec 'if ldd app/omachat | grep "not found"; then exit 1; fi'
+install -m 755 "$root/build/arm64/app/omachat" "$root/build/omachat"
+echo "Built $root/build/omachat"

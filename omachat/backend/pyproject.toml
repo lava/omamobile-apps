@@ -1,0 +1,20 @@
+[project]
+name = "omachat"
+version = "0.1.0"
+description = "A small assistant that runs a language model on the phone itself"
+requires-python = ">=3.13"
+license = "MIT"
+dependencies = ["icalendar>=6"]
+
+[dependency-groups]
+dev = ["mypy", "pytest", "khal"]
+
+[tool.uv]
+package = false
+
+[tool.mypy]
+strict = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["../tests"]

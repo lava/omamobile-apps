@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Assistant
+GenericName=On-device assistant
+Comment=Questions, timers, calendar and notes, with a model that runs on this phone
+Exec=omachat
+Icon=org.omamobile.Assistant
+Categories=Utility;
+Keywords=ai;chat;assistant;timer;note;calendar;
+StartupNotify=true
+StartupWMClass=org.omamobile.Assistant
+SingleMainWindow=true

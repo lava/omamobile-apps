@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: MIT -->
+<RCC>
+  <qresource prefix="/qml">
+    <file>AppUi.qml</file>
+    <file>Main.qml</file>
+    <file>Entry.qml</file>
+    <file>words.js</file>
+    <file>icons/send.svg</file>
+    <file>icons/stop.svg</file>
+  </qresource>
+</RCC>

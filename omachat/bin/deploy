@@ -1,0 +1,28 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Copy what is built to a phone, below /usr/local. Models that are there already are not sent again.
+#   PHONE_SSH=.../omamobile/tools/phone-ssh LLAMA=DIR MODELS=DIR bin/deploy [--app]
+# LLAMA holds llama-server and llama-bench for the phone, MODELS the .gguf files. --app leaves both out.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+phone() { bash "$PHONE_SSH" "$@"; }
+stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
+install -Dm755 build/omachat "$stage/bin/omachat"
+install -Dm644 -t "$stage/share/omachat/backend/omachat" backend/omachat/*.py
+install -Dm644 -t "$stage/share/applications" packaging/org.omamobile.Assistant.desktop
+install -Dm644 -t "$stage/share/icons/hicolor/scalable/apps" packaging/org.omamobile.Assistant.svg
+if [ "${1:-}" != --app ]; then
+    install -Dm755 -t "$stage/lib/omachat" "$LLAMA/llama-server" "$LLAMA/llama-bench"
+fi
+# To new names first, then into place: a program that runs cannot be written over.
+tar -C "$stage" --owner=0 --group=0 -c . | phone 'set -e; d=$(mktemp -d /usr/local/.omachat.XXXXXX); tar -x --no-same-owner -C "$d"
+    cd "$d"; find . -type f | while read -r f; do mkdir -p "/usr/local/$(dirname "$f")"; mv -f "$f" "/usr/local/$f"; done; cd /; rm -rf "$d"'
+[ "${1:-}" != --app ] || exit 0
+phone 'mkdir -p /usr/local/share/omachat/models'
+for file in "$MODELS"/*.gguf; do
+    name=$(basename "$file") size=$(stat -c %s "$file")
+    there=$(phone "stat -c %s '/usr/local/share/omachat/models/$name' 2>/dev/null || true")
+    [ "$there" = "$size" ] && continue
+    echo "Sending $name"
+    phone "cat > '/usr/local/share/omachat/models/$name.part' && mv '/usr/local/share/omachat/models/$name.part' '/usr/local/share/omachat/models/$name'" < "$file"
+done
