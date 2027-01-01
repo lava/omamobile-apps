@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Stands in for busctl in tests, so that nobody is called: numbers it is given are kept in a file."""
+import os
+import sys
+from pathlib import Path
+
+if sys.argv[-3:-1] != ["Dial", "s"] or "org.omamobile.Phone1" not in sys.argv:
+    sys.exit("Call failed: not known here")
+if problem := os.environ.get("DIAL_PROBLEM"):
+    sys.exit(f"Call failed: {problem}")
+with open(Path(os.environ["HOME"]) / "dialed", "a") as f:
+    f.write(sys.argv[-1] + "\n")
+print('s "/call/1"')

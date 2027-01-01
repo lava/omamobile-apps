@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""What the model may do. A fixed list: no shell, no network, no files besides notes and the calendar."""
+"""What the model may do. A fixed list: no shell, no network, no files besides notes and the calendar.
+Calls are placed without asking, so that it works hands-free: phone.py decides which numbers are acceptable."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from typing import Any
 
 from .agenda import Agenda
 from .notes import Notes
+from .phone import Phone
 from .when import alike, parse_day, parse_seconds, parse_time, telling
 
 Confirm = Callable[[str, str, str], bool]  # title, message, the button's word
@@ -41,6 +43,9 @@ class Toolbox:
         data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
         state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
         self.confirm, self.clock, self.old = confirm, clock, state / "omachat/replaced"
+        self.phone = Phone(data)
+        self.heard = ""  # what the user said and wrote down; a number to call must come from somewhere
+        self.called = False  # one call for each message of the user, whatever the model does
         self.notes = Notes(home / "Notes", self.old)
         self.agenda = Agenda(config / "khal/config", data / "khal/calendars/personal",
                              lambda: self.clock().date())
@@ -78,6 +83,12 @@ class Toolbox:
                  {"words": "One or two words to look for. Leave out to list the newest notes"}, (), self.note_search),
             Tool("now", "The current date, weekday and time.", {}, (), self.now),
             Tool("note_delete", "Delete a note.", {"title": "The note's title"}, ("title",), self.note_delete),
+            Tool("call_history", "List recent phone calls, newest first, such as who called or which calls were missed.",
+                 {"kind": "missed, incoming or outgoing. Leave out for all", "who": "Only calls with this person or number"},
+                 (), self.call_history),
+            Tool("call_start", "Call someone on the phone, at once.",
+                 {"who": "The person in the user's words, such as Anna or Anna work, or a number exactly as the user gave it"},
+                 ("who",), self.call_start),
         ]
         self.tools = {tool.name: tool for tool in listed}
 
@@ -169,6 +180,22 @@ class Toolbox:
         if not self.confirm("Delete this event?", f"{event['title']}\n{event['date']}, {event['time']}", "Delete"):
             return "The user said no. It was not deleted"
         return {"deleted": self.agenda.delete(which, self.old)["title"]}
+
+    def call_history(self, kind: str = "", who: str = "") -> Any:
+        kind = kind.lower().removesuffix(" calls")
+        if kind in ("all", "any", "recent"):
+            kind = ""
+        if kind not in ("", "missed", "incoming", "outgoing"):
+            raise ValueError("The kind is missed, incoming or outgoing")
+        return self.phone.history(kind, who) or "No such calls"
+
+    def call_start(self, who: str) -> Any:
+        if self.called:
+            raise ValueError("A call was already placed for this request. Do not call again")
+        line = self.phone.find(who, self.heard)
+        self.called = True  # even if it fails: the call may have started
+        self.phone.dial(line.number)
+        return {"calling": line.name or line.number, **({"number": line.number} if line.name else {})}
 
     def now(self) -> Any:
         return f"{self.clock():%A %Y-%m-%d %H:%M}"

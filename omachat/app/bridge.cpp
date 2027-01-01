@@ -13,7 +13,7 @@ Bridge::Bridge(const QString &backend, QObject *parent) : QObject(parent) {
     connect(&m_process, &QProcess::readyReadStandardOutput, this, [this] {
         while (m_process.canReadLine()) {
             const auto message = QJsonDocument::fromJson(m_process.readLine());
-            if (message.isObject()) emit received(message.object().toVariantMap());
+            if (message.isObject()) emit received(message.object());
         }
     });
     connect(&m_process, &QProcess::finished, this, [this] {

@@ -17,7 +17,7 @@ public:
     Q_INVOKABLE QString remembered() const; // the model of last time
     Q_INVOKABLE void remember(const QString &model);
 signals:
-    void received(const QVariantMap &message);
+    void received(const QJsonObject &message); // as QVariantMap, a list in it would be no array to the interface
 private:
     void start();
     QProcess m_process;

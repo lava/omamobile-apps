@@ -33,6 +33,11 @@ Item {
             compare(get("entry-model").parent.body, "It rings at 14:10.")
             tapName("fresh"); compare(stage.last.do, "clear"); settle(); verify(!has("entry-user"))
         }
+        function test_lists_start_with_names() {
+            stage.begin()
+            stage.tell({ event: "tool", name: "call_history", ok: true, arguments: {}, result: [{ call: "incoming, missed", when: "Thu 12:05", who: "Anna" }, { call: "outgoing", who: "Tom" }] }); settle()
+            compare(get("entry-tool").parent.body, "Anna · incoming, missed · Thu 12:05\nTom · outgoing")
+        }
         function test_failed_tools_say_so() {
             stage.begin(); say("x")
             stage.tell({ event: "tool", name: "timer_set", ok: false, arguments: {}, result: "no" }); settle()

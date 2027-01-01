@@ -1,0 +1,3 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Stands in for the phone's launcher in tests: opens nothing.

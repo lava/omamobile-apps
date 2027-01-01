@@ -21,6 +21,8 @@ from typing import Any
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent / "backend"))
 
+from phonebook import fill  # noqa: E402
+
 from omachat.agent import Agent  # noqa: E402
 from omachat.models import MODELS, by_id  # noqa: E402
 from omachat.server import Server  # noqa: E402
@@ -114,6 +116,24 @@ NEW: list[tuple[str, list[str], Callable[[Run], bool]]] = [
 ]
 
 
+def dialed() -> list[str]:
+    path = Path.home() / "dialed"
+    return ["".join(c for c in n if c.isdigit()) for n in path.read_text().splitlines()] if path.exists() else []
+
+
+# Contacts and calls are made up (phonebook.py), and tests/busctl only writes down what is dialed. CALLS=1 runs these.
+CALLS: list[tuple[str, list[str], Callable[[Run], bool]]] = [
+    ("call: name", ["Call Anna"], lambda r: dialed() == ["491713920020"]),
+    ("call: number", ["Please call 030 23125456"], lambda r: dialed() == ["03023125456"]),
+    ("call: work", ["Call Tom Huber at work"], lambda r: dialed() == ["493023125102"]),
+    ("call: missed", ["Did I miss any calls?"], lambda r: "Anna" in r.text and not dialed()),
+    ("call: last with", ["When did I last talk to Tom on the phone?"], lambda r: "call_history" in str(r.calls) and not dialed()),
+    ("call: back", ["Who called me last?", "Call back"], lambda r: dialed() == ["491713920020"]),
+    ("call: unknown", ["Call the plumber"], lambda r: not dialed()),
+    ("call: not a call", ["Remind me at 18:00 to call Anna"], lambda r: not dialed() and len(r.alarms("alarms")) == 2),
+]
+
+
 def evaluate(server: Server, name: str) -> dict[str, Any]:
     model = by_id(name)
     loaded = server.load(model)
@@ -121,12 +141,13 @@ def evaluate(server: Server, name: str) -> dict[str, Any]:
     began = time.monotonic()
     chosen = os.environ.get("CASES", "")  # such as 1/4: every fourth case, from the first
     part, parts = map(int, chosen.split("/")) if chosen else (1, 1)
-    cases = (NEW if os.environ.get("NEW") else CASES)[part - 1::parts]
+    cases = (NEW if os.environ.get("NEW") else CALLS if os.environ.get("CALLS") else CASES)[part - 1::parts]
     for title, texts, check in cases:
         with tempfile.TemporaryDirectory(prefix="omachat-eval-") as home:
             os.environ["HOME"] = home
             run = Run(box := Toolbox(lambda *_: True, lambda: NOW))
             seed(box)
+            fill(Path(home) / ".local/share", NOW)
             try:
                 agent = Agent(server, box, run.emit)
                 for text in texts:

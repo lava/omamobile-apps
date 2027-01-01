@@ -14,6 +14,8 @@ from .server import Server, Stopped
 from .tools import Toolbox
 
 ROUNDS = 6
+# Where a phone number may come from, besides the contacts and the call history. Not from what the model wrote.
+SOURCES = ("note_read", "note_search", "calendar_list")
 KEEP = 24  # messages; older ones are forgotten so that the context never fills up
 SYSTEM = """You are the assistant on the user's phone, and you act through your tools. Answer briefly, in plain text.
 When the user wants something that a tool does, call it at once. Do not ask back for what can be looked up or left out. \
@@ -64,7 +66,7 @@ class Agent:
         self._trim()
         self.messages.append({"role": "user", "content": text})
         began, first, read, written, read_ms, write_ms = time.monotonic(), 0.0, 0, 0, 0.0, 0.0
-        good = True
+        good, self.tools.called = True, False
         try:
             for turn in range(ROUNDS):
                 said = ""
@@ -106,6 +108,8 @@ class Agent:
                     if self.server.stop.is_set():
                         raise Stopped
                     name, arguments = asked["function"]["name"], asked["function"]["arguments"]
+                    self.tools.heard = "\n".join(m["content"] for m in self.messages if m["role"] == "user"
+                                                 or m.get("name") in SOURCES)
                     good, result = self.tools.call(name, arguments)
                     self.emit("tool", name=name, arguments=json.loads(arguments), ok=good, result=result)
                     answer = json.dumps(result if good else {"error": result}, ensure_ascii=False)
