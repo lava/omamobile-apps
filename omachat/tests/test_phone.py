@@ -119,6 +119,34 @@ def test_a_number_is_dialed_as_it_was_given(desk: Desk) -> None:
     assert desk.call("call_start", who="01713920020")[1] == {"calling": "Anna Berg", "number": "01713920020"}
 
 
+def test_contacts(desk: Desk) -> None:
+    anna = {"name": "Anna Berg", "numbers": "mobile +49 171 3920020", "email": "anna@example.com",
+            "address": "Lindenweg 4, Potsdam, 14467, Germany", "birthday": "1990-03-14",
+            "note": "Allergic to nuts, and cats"}
+    for who in ("anna", "Anna Berg", "Anna's birthday", "anna's phone number", "0171 3920020", "Potsdam", "nuts"):
+        assert desk.call("contact_find", who=who) == (True, [anna]), who
+    assert [c["name"] for c in desk.call("contact_find", who="Ben")[1]] == ["Ben Adler", "Ben Stein"]
+    assert desk.call("contact_find", who="Tom")[1][0]["numbers"] == "home 030 23125101, work +49-30-23125102"
+    for everyone in ({}, {"who": "contacts"}):
+        assert desk.call("contact_find", **everyone)[1] == {
+            "count": "4", "names": "Anna Berg, Ben Adler, Ben Stein, Tom Huber"}
+    assert desk.call("contact_find", who="Zoe") == (True, 'No contact matches "Zoe"')
+    assert desk.call("contact_find", who="Zoe's number") == (True, 'No contact matches "Zoe\'s number"')
+
+
+def test_odd_cards(desk: Desk) -> None:
+    book = desk.home / ".local/share/contacts/default"
+    (book / "x.vcf").write_text("FN:Uwe\nBDAY:--0501\nORG:Huber\\; Sons;Sales\nPHOTO;ENCODING=b:AAAA\nEMAIL:\n")
+    (book / "y.vcf").write_text("not a card")
+    assert desk.call("contact_find", who="uwe")[1] == [
+        {"name": "Uwe", "company": "Huber; Sons, Sales", "birthday": "05-01"}]
+
+
+def test_no_contacts_yet(tmp_path: Path) -> None:
+    from omachat.phone import Phone
+    assert Phone(tmp_path).contacts() == []
+
+
 def test_fire_in_a_name_is_no_emergency(desk: Desk) -> None:
     (desk.home / ".local/share/contacts/default/f.vcf").write_text("FN:Fire Pizza\nTEL:030 23125321\n")
     assert desk.call("call_start", who="Fire Pizza")[0]

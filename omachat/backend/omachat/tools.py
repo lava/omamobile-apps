@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""What the model may do. A fixed list: no shell, no network, no files besides notes and the calendar.
+"""What the model may do. A fixed list: no shell, no network, no files besides notes, the calendar and, to read, the contacts.
 Calls are placed without asking, so that it works hands-free: phone.py decides which numbers are acceptable."""
 
 from __future__ import annotations
@@ -89,6 +89,8 @@ class Toolbox:
             Tool("call_start", "Call someone on the phone, at once.",
                  {"who": "The person in the user's words, such as Anna or Anna work, or a number exactly as the user gave it"},
                  ("who",), self.call_start),
+            Tool("contact_find", "Look up a person's number, email, address or birthday in the contacts.",
+                 {"who": "The person's name. Leave out to list everyone"}, (), self.contact_find),
         ]
         self.tools = {tool.name: tool for tool in listed}
 
@@ -180,6 +182,9 @@ class Toolbox:
         if not self.confirm("Delete this event?", f"{event['title']}\n{event['date']}, {event['time']}", "Delete"):
             return "The user said no. It was not deleted"
         return {"deleted": self.agenda.delete(which, self.old)["title"]}
+
+    def contact_find(self, who: str = "") -> Any:
+        return self.phone.contacts(who) or f'No contact matches "{who}"'
 
     def call_history(self, kind: str = "", who: str = "") -> Any:
         kind = kind.lower().removesuffix(" calls")

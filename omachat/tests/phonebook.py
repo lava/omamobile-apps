@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 CARDS = {
-    "anna": "FN:Anna Berg\nTEL;TYPE=CELL:+49 171 3920020",
+    "anna": "FN:Anna Berg\nTEL;TYPE=CELL:+49 171 3920020\nEMAIL;TYPE=HOME:anna@example.com\n"
+            "ADR;TYPE=HOME:;;Lindenweg 4;Potsdam;;14467;Germany\nBDAY:19900314\nNOTE:Allergic to nuts\\, and cats",
     "tom": "FN:Tom Huber\nitem1.TEL;type=HOME;type=VOICE:030 23125101\nTEL;VALUE=uri;TYPE=\"work,voice\":tel:+49-30-23125102",
     "ben": "N:Adler;Ben;;;\nTEL;TYPE=FAX:030 1\nTEL:+49 171 39\n 20030", "ben2": "FN:Ben Stein\nTEL:+49 171 3920040",
 }

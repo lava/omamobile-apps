@@ -9,6 +9,7 @@ const names = {
     calendar_edit: ["Event changed", "Event not changed"], calendar_delete: ["Event deleted", "Event not deleted"],
     note_create: ["Note created", "Note not created"], note_add: ["Added to note", "Note not changed"],
     note_edit: ["Note replaced", "Note not changed"], note_read: ["Read a note", "Note not read"],
+    contact_find: ["Looked at contacts", "Contacts not read"],
     call_history: ["Looked at calls", "Calls not read"], call_start: ["Calling", "Not called"],
     now: ["Looked at the clock", "Clock not read"],
     note_search: ["Searched notes", "Notes not searched"], note_delete: ["Note deleted", "Note not deleted"]

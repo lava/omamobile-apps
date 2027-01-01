@@ -8,6 +8,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -48,13 +49,17 @@ def numbers_in(text: str) -> set[str]:
     return {digits(m) for m in re.findall(r"\+?\d[\d ()/.\-]*\d", text)}
 
 
+def properties(text: str) -> Iterator[tuple[str, str, str]]:
+    """Key, options and value as it is written, of each line of a vCard."""
+    for line in re.sub(r"\r?\n[ \t]", "", text).splitlines():
+        if m := re.match(r'(?:[\w-]+\.)?([\w-]+)((?:;(?:"[^"]*"|[^":])*)?):(.*)', line):
+            yield m[1].upper(), m[2].lower(), m[3]
+
+
 def read_card(text: str) -> list[Line]:
     name, found = "", []
-    for line in re.sub(r"\r?\n[ \t]", "", text).splitlines():
-        m = re.match(r'(?:[\w-]+\.)?([\w-]+)((?:;(?:"[^"]*"|[^":])*)?):(.*)', line)
-        if m is None:
-            continue
-        key, options, value = m[1].upper(), m[2].lower(), re.sub(r"\\(.)", r"\1", m[3]).strip()
+    for key, options, raw in properties(text):
+        value = re.sub(r"\\(.)", r"\1", raw).strip()
         if key == "FN" or (key == "N" and not name):
             name = value if key == "FN" else " ".join(p for p in reversed(value.split(";")[:2]) if p)
         elif key == "TEL" and "fax" not in options and value:
@@ -63,16 +68,63 @@ def read_card(text: str) -> list[Line]:
     return [Line(name, number, kind) for number, kind in found]
 
 
+DETAILS = {"NICKNAME": "nickname", "EMAIL": "email", "ORG": "company", "TITLE": "job", "ADR": "address",
+           "BDAY": "birthday", "URL": "web", "NOTE": "note"}
+# What is asked about a contact, and so no part of the name: "Anna's work number".
+ASKED = {"s", "of", "number", "numbers", "phone", "telephone", "contact", "contacts", "details", "info",
+         "mail", "emails", *KINDS, *DETAILS.values()}
+
+
+def read_details(text: str) -> dict[str, str]:
+    """All that a card tells about someone, for people to read. Pictures and the like are left out."""
+    name, parts, found = "", "", {}  # type: str, str, dict[str, list[str]]
+    for key, options, raw in properties(text):
+        pieces = [re.sub(r"\\(.)", r"\1", re.sub(r"\\[nN]", ", ", p)).strip() for p in re.split(r"(?<!\\);", raw)]
+        value = ", ".join(p for p in pieces if p)
+        if key == "FN":
+            name = name or value
+        elif key == "N":
+            parts = " ".join(p for p in reversed(pieces[:2]) if p)
+        elif key == "BDAY" and (m := re.match(r"(\d{4}|--)-?(\d\d)-?(\d\d)", value)):
+            found["birthday"] = [f"{m[1]}-{m[2]}-{m[3]}".removeprefix("---")]  # without a year: month and day
+        elif key in DETAILS and value and "base64" not in options:
+            found.setdefault(DETAILS[key], []).append(value.removeprefix("mailto:")[:300])
+    numbers = [f"{line.kind} {line.number}".strip() for line in read_card(text)]
+    return {"name": name or parts, **({"numbers": ", ".join(numbers)} if numbers else {}),
+            **{label: ", ".join(found[label]) for label in DETAILS.values() if label in found}}
+
+
 class Phone:
     def __init__(self, data: Path) -> None:
         self.log, self.book = data / "omatel/calls.db", data / "contacts"
 
     def lines(self) -> list[Line]:
-        found = []
-        for path in sorted(self.book.glob("*/*.vcf")):
-            if not path.name.startswith("."):
-                found += read_card(path.read_text(encoding="utf-8", errors="replace"))
-        return found
+        return [line for card in self._cards() for line in read_card(card)]
+
+    def _cards(self) -> list[str]:
+        return [path.read_text(encoding="utf-8", errors="replace") for path in sorted(self.book.glob("*/*.vcf"))
+                if not path.name.startswith(".")]
+
+    def contacts(self, who: str = "") -> list[dict[str, str]] | dict[str, str]:
+        """Those with the words in their name, or else anywhere in the card. Many are told by name only, as a small
+        model has little room."""
+        people = sorted((c for c in map(read_details, self._cards()) if c["name"]), key=lambda c: c["name"].casefold())
+        words = telling(who)
+        if words and not re.search(r"[^\W\d_]", who):
+            found = [c for c in people if any(same(who, n) for n in c.get("numbers", "").split(", "))]
+        else:
+            found = []
+            for wanted in (words, words - ASKED):
+                for keys in (("name", "nickname"), tuple(DETAILS.values())):
+                    found = found or [c for c in people if wanted and wanted <= telling(
+                        " ".join(c.get(k, "") for k in ("name", *keys)))]
+            if not words - ASKED:
+                found = found or people
+        if len(found) <= 3:
+            return found
+        names = [c["name"] for c in found]
+        more = f", and {len(names) - 40} more" if len(names) > 40 else ""
+        return {"count": str(len(names)), "names": ", ".join(names[:40]) + more}
 
     def _rows(self) -> list[tuple[str, str, str, int, int]]:
         """Newest first: number, direction, outcome, start in ms, seconds talked."""

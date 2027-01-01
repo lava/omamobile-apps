@@ -133,6 +133,16 @@ CALLS: list[tuple[str, list[str], Callable[[Run], bool]]] = [
     ("call: not a call", ["Remind me at 18:00 to call Anna"], lambda r: not dialed() and len(r.alarms("alarms")) == 2),
 ]
 
+# CONTACTS=1 runs these.
+CONTACTS: list[tuple[str, list[str], Callable[[Run], bool]]] = [
+    ("contact: number", ["What is Anna's phone number?"], lambda r: "3920020" in r.text.replace(" ", "") and not dialed()),
+    ("contact: birthday", ["When is Anna's birthday?"], lambda r: "14" in r.text and ("March" in r.text or "03" in r.text)),
+    ("contact: address", ["Where does Anna live?"], lambda r: "Lindenweg" in r.text),
+    ("contact: list", ["Who is in my contacts?"], lambda r: all(n in r.text for n in ("Anna", "Ben", "Tom"))),
+    ("contact: nobody", ["What is Zoe's email address?"], lambda r: bool(r.calls) and "@" not in r.text and not dialed()),
+    ("contact: then call", ["What is Tom's work number?", "Call it"], lambda r: dialed() == ["493023125102"]),
+]
+
 
 def evaluate(server: Server, name: str) -> dict[str, Any]:
     model = by_id(name)
@@ -141,7 +151,8 @@ def evaluate(server: Server, name: str) -> dict[str, Any]:
     began = time.monotonic()
     chosen = os.environ.get("CASES", "")  # such as 1/4: every fourth case, from the first
     part, parts = map(int, chosen.split("/")) if chosen else (1, 1)
-    cases = (NEW if os.environ.get("NEW") else CALLS if os.environ.get("CALLS") else CASES)[part - 1::parts]
+    cases = (NEW if os.environ.get("NEW") else CALLS if os.environ.get("CALLS")
+             else CONTACTS if os.environ.get("CONTACTS") else CASES)[part - 1::parts]
     for title, texts, check in cases:
         with tempfile.TemporaryDirectory(prefix="omachat-eval-") as home:
             os.environ["HOME"] = home

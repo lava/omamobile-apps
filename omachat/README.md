@@ -25,8 +25,11 @@ difference of one or two means little.
 | LFM2.5 2.6B | 1.7 GB | 16/16 | 7/8 | writes 4.3 tokens/s, and always thinks first: up to a minute |
 | Gemma 4 E2B | 2.6 GB | 13/16 | 7/8 | writes 6 to 7 tokens/s; 5 s for a request. Needs 2.2 GB of free memory |
 
-Calls came later (`CALLS=1`, 8 requests with made-up contacts and nobody called): LFM3 and Gemma 4 pass 8/8, the other two
-were not scored on them. No real call has been placed by a test.
+Calls came later (`CALLS=1`, 8 requests with made-up contacts and nobody called): Gemma 4 passes 8/8 and LFM3 7/8, the
+other two were not scored on them. No real call has been placed by a test.
+
+Contacts came after that (`CONTACTS=1`, 6 requests): LFM3 passes 6/6, and the other sets came out as before. The other
+models were not scored on them.
 
 Reading the instructions and tools takes 45 to 90 s on the phone. That is done once for each model and kept in
 `~/.cache/omachat`; from then on a model is ready in 5 to 7 s.
@@ -39,6 +42,8 @@ Only the tools in `backend/omachat/tools.py`. There is no shell and no network, 
 * **Calendar**: khal's local store, `~/.local/share/khal/calendars/personal`, which the Calendar widget shows as well.
   `~/.config/khal/config` is written if there is none. Repeating events can be read but not changed.
 * **Notes**: Markdown files in `~/Notes`.
+* **Contacts**: looked up in `~/.local/share/contacts`, where the Phone app keeps them: numbers, email, address, birthday,
+  company and notes. They are only read, never changed, and stay on the phone.
 * **Calls**: the history and contacts of Omamobile's Phone app are read from `~/.local/share`, and `omatel-agent` dials.
   It dials without asking, so that it works hands-free, and once at most for each message. A number is only accepted from the contacts, the history, the
   notes, the calendar or the user's own words, never when the model made it up. Service codes (`*`, `#`) are refused, and
