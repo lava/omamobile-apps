@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Omafiles
+Name=Files
 GenericName=File manager
 Comment=Look after your files, made for touch
 Exec=omafiles %u

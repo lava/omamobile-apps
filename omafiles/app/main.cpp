@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
 
     QGuiApplication application(argc, argv);
     const auto desktopId = QStringLiteral("org.omamobile.Files");
-    Omakit::prepare(application, QStringLiteral("omafiles"), QStringLiteral("Omafiles"), QStringLiteral(OMAFILES_VERSION), desktopId);
+    Omakit::prepare(application, QStringLiteral("omafiles"), QStringLiteral("Files"), QStringLiteral(OMAFILES_VERSION), desktopId);
 
     ShowTarget target;
     if (!wanted.ids.isEmpty() && ShowTarget::handOver(wanted)) return 0;

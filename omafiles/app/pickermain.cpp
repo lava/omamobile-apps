@@ -46,7 +46,7 @@ int runPicker(int argc, char **argv, const std::function<void(QQuickWindow *)> &
     }
     QGuiApplication application(argc, argv);
     // Not Omafiles' own id: a tap on its icon must not land in an app's dialog.
-    Omakit::prepare(application, QStringLiteral("omafiles"), QStringLiteral("Omafiles"), QStringLiteral(OMAFILES_VERSION),
+    Omakit::prepare(application, QStringLiteral("omafiles"), QStringLiteral("Files"), QStringLiteral(OMAFILES_VERSION),
                     QStringLiteral("org.omamobile.Files.Picker"));
 
     // The service holds the other end for as long as the dialog is wanted.
